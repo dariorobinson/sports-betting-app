@@ -3,7 +3,7 @@ package com.kalshi.betting.web.dto;
 import com.kalshi.betting.sportsdata.GameWeather;
 import com.kalshi.betting.sportsdata.PlayerRecentStats;
 import com.kalshi.betting.sportsdata.TeamInjuryReport;
-import com.kalshi.betting.sportsdata.TeamScoringTrend;
+import com.kalshi.betting.sportsdata.TeamRecentForm;
 
 import java.util.List;
 
@@ -16,11 +16,21 @@ import java.util.List;
  *  bulk first-pass scan without dropping a single market/line. {@code gameWeather} is only populated
  *  for outdoor sports (NFL, NCAAF, soccer) — empty for always-indoor ones (NBA, NCAAMB, NHL).
  *  {@code injuryReports} covers every team playing today — bulk-fetched the same way as
- *  {@code teamScoringTrends}/{@code playerRecentStats}, specifically so {@code ValuePlayScheduler}'s
+ *  {@code teamRecentForm}/{@code playerRecentStats}, specifically so {@code ValuePlayScheduler}'s
  *  research tasks (which don't have GetInjuryReportTool available at all — see
  *  {@code OrchestratorService#RECORD_PLAY_TOOL_CLASSES}) never need a separate per-team tool call for
- *  what was confirmed as a mandatory check on every single serious candidate. */
-public record SportBoard(String sport, List<MarketGroup> marketGroups, List<TeamScoringTrend> teamScoringTrends,
+ *  what was confirmed as a mandatory check on every single serious candidate.
+ *  <p>
+ *  {@code teamRecentForm} carries each team's full recent GAME-BY-GAME log (not just an average) —
+ *  confirmed in production this is necessary, not a nice-to-have: the required play format demands
+ *  citing specific recent results ("beat Kentucky 28-14," "allowed 28+ in 3 of its last 4"), which a
+ *  bare average can't support, so a bulk field that only carried an average still left the model
+ *  calling GetTeamRecentFormTool individually for nearly every team it seriously considered — the
+ *  same redundant-tool-call cost problem GetSportBoardTool/GetInjuryReportTool already had, just not
+ *  yet fixed for this one. The fix cost nothing extra: the underlying ESPN fetch this bulk field uses
+ *  already pulls the full game log internally; it was just being compressed down to an average and
+ *  the detail thrown away before this. */
+public record SportBoard(String sport, List<MarketGroup> marketGroups, List<TeamRecentForm> teamRecentForm,
                           List<PlayerRecentStats> playerRecentStats, List<GameWeather> gameWeather,
                           List<TeamInjuryReport> injuryReports) {
 
@@ -38,7 +48,7 @@ public record SportBoard(String sport, List<MarketGroup> marketGroups, List<Team
     }
 
     /** One game, compact: just the title (e.g. "Alabama vs LSU", also used to resolve team names for
-     *  {@link #teamScoringTrends}) and its active, tradeable markets. Omits subTitle/strikeDate/
+     *  {@link #teamRecentForm}) and its active, tradeable markets. Omits subTitle/strikeDate/
      *  seriesTicker (redundant with the group's own seriesTicker) — call GetGameTool with
      *  {@code eventTicker} for the full GameSummary if ever needed. */
     public record CompactGame(String eventTicker, String title, List<CompactMarket> markets) {

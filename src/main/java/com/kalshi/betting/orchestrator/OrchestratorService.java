@@ -111,27 +111,32 @@ public class OrchestratorService {
         TOOL_CLASSES = List.copyOf(all);
     }
 
-    /** {@link #VALUE_PLAY_TOOL_CLASSES} minus {@link GetSportBoardTool} and {@link GetInjuryReportTool}
-     *  plus {@link RecordPlayTool} — used only by {@link #chatOnceForPlays}, i.e. {@code
-     *  ValuePlayScheduler}'s own research tasks. Both excluded tools are deliberately NOT offered:
-     *  {@code ValuePlayScheduler} now fetches each sport's board AND every team's injury report once
-     *  in Java and embeds them directly in the task's prompt (see {@code
-     *  ValuePlayScheduler#buildTasksForToday}, {@code SportsCatalogService#getSportBoard}) instead of
-     *  having every one of a sport's several sibling tasks independently call these tools and each pay
-     *  full price for the same data — confirmed as the dominant driver of this app's Anthropic API
-     *  cost once task count grew to one-per-market-type (e.g. 7 separate NBA tasks, each re-fetching
-     *  NBA's entire board, and GetInjuryReportTool being "mandatory for both teams before finalizing
-     *  any play" meant dozens of redundant per-team calls across those same sibling tasks too).
-     *  Offering either tool anyway would just invite the model to redundantly re-fetch data it's
-     *  already been given, defeating the whole point. Deliberately NOT folded into {@link #TOOL_CLASSES}
-     *  either way: a top-level chat turn should keep answering a narrow, one-off question in plain
-     *  text as it always has, with both tools available as normal, not be offered a structured
-     *  "record a play" tool that only makes sense for the scheduler's report-building pipeline. */
+    /** {@link #VALUE_PLAY_TOOL_CLASSES} minus {@link GetSportBoardTool}, {@link GetInjuryReportTool},
+     *  and {@link GetTeamRecentFormTool}, plus {@link RecordPlayTool} — used only by
+     *  {@link #chatOnceForPlays}, i.e. {@code ValuePlayScheduler}'s own research tasks. All three
+     *  excluded tools are deliberately NOT offered: {@code ValuePlayScheduler} now fetches each
+     *  sport's board, every team's injury report, AND every team's full recent-game log once in Java
+     *  and embeds them directly in the task's prompt (see {@code ValuePlayScheduler#buildTasksForToday},
+     *  {@code SportsCatalogService#getSportBoard}) instead of having every one of a sport's several
+     *  sibling tasks independently call these tools and each pay full price for the same data —
+     *  confirmed as the dominant driver of this app's Anthropic API cost once task count grew to
+     *  one-per-market-type (e.g. 7 separate NBA tasks, each re-fetching NBA's entire board;
+     *  GetInjuryReportTool being "mandatory for both teams before finalizing any play" meant dozens of
+     *  redundant per-team calls; and GetTeamRecentFormTool got called a confirmed 8-10 times in two
+     *  single tasks that only recorded 2 plays each, since the required play format's "beat Kentucky
+     *  28-14"-style citations need the full per-game log, which a mere scoring average couldn't
+     *  support). Offering any of these tools anyway would just invite the model to redundantly
+     *  re-fetch data it's already been given, defeating the whole point. Deliberately NOT folded into
+     *  {@link #TOOL_CLASSES} either way: a top-level chat turn should keep answering a narrow, one-off
+     *  question in plain text as it always has, with all three tools available as normal, not be
+     *  offered a structured "record a play" tool that only makes sense for the scheduler's
+     *  report-building pipeline. */
     public static final List<Class<?>> RECORD_PLAY_TOOL_CLASSES;
     static {
         List<Class<?>> all = new ArrayList<>(VALUE_PLAY_TOOL_CLASSES);
         all.remove(GetSportBoardTool.class);
         all.remove(GetInjuryReportTool.class);
+        all.remove(GetTeamRecentFormTool.class);
         all.add(RecordPlayTool.class);
         RECORD_PLAY_TOOL_CLASSES = List.copyOf(all);
     }

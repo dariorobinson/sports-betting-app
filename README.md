@@ -39,9 +39,12 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   for every sibling task, instead of N redundant ones. Game count for today (used to decide whether a
   category needs splitting into sub-tasks — see below) is derived from that same already-fetched board
   slice too, no separate lookup needed. The board also bulk-carries every playing team's current
-  injury report (`injuryReports`) the same way — `GetInjuryReportTool` was "mandatory for both teams
-  before finalizing any play," which meant dozens of redundant per-team calls across a sport's sibling
-  tasks; it isn't offered to these tasks either anymore, for the same reason GetSportBoardTool isn't.
+  injury report (`injuryReports`) and full recent game-by-game log (`teamRecentForm`, not just a
+  scoring average — confirmed live that an average alone wasn't enough, since the required play format
+  demands citing specific recent results like "beat Kentucky 28-14") the same way — `GetInjuryReportTool`
+  was "mandatory for both teams before finalizing any play," and `GetTeamRecentFormTool` was confirmed
+  via production logs to get called 8-10 times in single tasks that only recorded 2 plays each; neither
+  is offered to these tasks anymore, for the same reason GetSportBoardTool isn't.
 
   On a quiet day, each task just gets its one full slice; any category having an unusually busy day
   (more games than one task can realistically go deep on) automatically splits into up to a few

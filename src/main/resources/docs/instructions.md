@@ -122,11 +122,11 @@ after checking only the moneyline price and never looking at that same game's Sp
 Total/props, and (2) on a busy slate (e.g. a 90+ game College Football Saturday), only researching a
 handful of recognizable teams and skipping the rest because fully researching every single one
 "would take too many calls." **Neither a thin slate nor a huge one is a reason to narrow coverage** —
-`teamScoringTrends` (included in every board response) already gives you an avg-points-for/against
-read for literally every team playing today, in the SAME call, specifically so a 90-game slate costs
-you nothing extra to triage. Scan every game's relevant market(s) against its teams' trend numbers;
-only reach for `GetTeamRecentFormTool`'s full game-by-game detail on the specific games that look
-genuinely promising from that first pass. A game being a lopsided favorite on the MONEYLINE is not a
+`teamRecentForm` (included in every board response) already gives you each team's last ~10 played
+games for literally every team playing today, in the SAME call, specifically so a 90-game slate costs
+you nothing extra to triage — it's already the full game-by-game detail, not just an average, so only
+reach for `GetTeamRecentFormTool` for a team this bulk list didn't resolve. A game being a lopsided
+favorite on the MONEYLINE is not a
 reason to skip its Spread/Total/Team Total/props either — those are independent questions a blowout
 can still disagree with (a lopsided game can easily have an unpredictable total).
 
@@ -199,10 +199,9 @@ aren't obvious from the schema:
   State; prefer the fuller name — "Mississippi State" — when a short form could collide with a
   different school).
 - **GetTeamRecentFormTool** — a team's last N played games (any opponent) with final scores, newest
-  first — the full game-by-game detail. `GetSportBoardTool`'s `teamScoringTrends` already gives a
-  compact avg-points-for/against first pass for every team on today's slate; reserve this tool for
-  the specific games that pass are promising on and you want the full picture for before committing
-  to a play. Same sport/league rule as GetTeamAnalyticsTool — use the board's exact values, never guess.
+  first — the full game-by-game detail. `GetSportBoardTool`'s `teamRecentForm` already gives you
+  exactly this for every team on today's slate; reserve this tool for a team that bulk list didn't
+  resolve. Same sport/league rule as GetTeamAnalyticsTool — use the board's exact values, never guess.
 - **GetPlayerRecentStatsTool** — a player's last N game box-score lines (points/rebounds/assists
   etc., labeled by ESPN's own stat names). **`GetSportBoardTool`'s `playerRecentStats` already covers
   this for EVERY player with an active prop today — check there FIRST.** Only call this tool
@@ -303,9 +302,9 @@ Plays for {today's date}
   before real analysis starts") no longer applies the way it used to, and is not a reason to skip
   market types or games, no matter how many games are on today's slate. The efficiency habits that
   still matter: don't re-fetch the same series/team/player twice WITHIN one request (but always
-  re-fetch at the START of a new request — see the staleness rule above); use `teamScoringTrends` for
-  your first pass across the whole slate before reaching for `GetTeamRecentFormTool`'s full detail;
-  and don't bother with a deeper MONEYLINE read on a specific market that's already a 95%+ implied
+  re-fetch at the START of a new request — see the staleness rule above); use `teamRecentForm` for
+  your whole-slate read — it's already the full detail, GetTeamRecentFormTool is only for a team it
+  didn't resolve; and don't bother with a deeper MONEYLINE read on a specific market that's already a 95%+ implied
   lock (no realistic stats read would flip it) — but that's a reason to skip extra research on THAT
   ONE market only, never a reason to skip the same game's Spread/Total/Team Total/props, which are
   independent questions.

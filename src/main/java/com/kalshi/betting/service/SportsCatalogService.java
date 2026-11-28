@@ -6,7 +6,7 @@ import com.kalshi.betting.sportsdata.GameWeather;
 import com.kalshi.betting.sportsdata.PlayerRecentStats;
 import com.kalshi.betting.sportsdata.SportsAnalyticsService;
 import com.kalshi.betting.sportsdata.TeamInjuryReport;
-import com.kalshi.betting.sportsdata.TeamScoringTrend;
+import com.kalshi.betting.sportsdata.TeamRecentForm;
 import com.kalshi.betting.web.dto.CompactMarket;
 import com.kalshi.betting.web.dto.GameSummary;
 import com.kalshi.betting.web.dto.OrderbookView;
@@ -36,10 +36,12 @@ public class SportsCatalogService {
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
     private static final List<String> MONTH_ABBREVS = List.of(
             "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC");
-    /** How many recent games {@link #getSportBoard}'s bulk scoring-trend lookup averages over per
-     *  team — smaller than {@code SportsAnalyticsService.DEFAULT_RECENT_GAMES} since this gets
-     *  multiplied across every team in a sport's whole slate (up to 180+ on a busy CFB Saturday). */
-    private static final int BOARD_TREND_LOOKBACK_GAMES = 5;
+    /** How many recent games {@link #getSportBoard}'s bulk team-form lookup pulls per team — matches
+     *  {@link #BOARD_PLAYER_LOOKBACK_GAMES} rather than a smaller sample: since GetTeamRecentFormTool
+     *  isn't available to scheduler tasks at all (this bulk field is the ONLY source), it needs to be
+     *  generous enough to support typical reasoning like "won 6 of its last 8" without the model ever
+     *  needing a bigger window than what's already here. */
+    private static final int BOARD_TREND_LOOKBACK_GAMES = 10;
     /** How many recent games {@link #getSportBoard}'s bulk player-prop stats fetch pulls per player —
      *  the full default (not the lighter team-trend sample), since "X of his last 10 games" hit-rate
      *  framing needs the full window. */
@@ -131,12 +133,12 @@ public class SportsCatalogService {
         List<SportBoard.MarketGroup> groups = fetched.stream().map(FetchedGroup::group).toList();
         List<TeamLookup> teamLookups = fetched.stream().flatMap(f -> f.teamLookups().stream()).toList();
         List<PlayerLookup> playerLookups = fetched.stream().flatMap(f -> f.playerLookups().stream()).toList();
-        List<TeamScoringTrend> trends = fetchTeamScoringTrends(teamLookups);
+        List<TeamRecentForm> teamForm = fetchTeamRecentForm(teamLookups);
         List<PlayerRecentStats> playerStats = fetchPlayerRecentStatsBulk(teamLookups, playerLookups);
         List<GameWeather> weather = fetchGameWeather(teamLookups);
         List<TeamInjuryReport> injuryReports = fetchInjuryReports(teamLookups);
 
-        return new SportBoard(sportKey.trim().toUpperCase(Locale.ROOT), groups, trends, playerStats, weather,
+        return new SportBoard(sportKey.trim().toUpperCase(Locale.ROOT), groups, teamForm, playerStats, weather,
                 injuryReports);
     }
 
@@ -182,7 +184,7 @@ public class SportsCatalogService {
      * "no" side — see that record's javadoc; only inactive/settled markets are dropped entirely, no
      * game is ever dropped), and collects whatever bulk-lookup hints this series can offer in the
      * same pass (no second HTTP call per series): team names playing today if this is a Moneyline
-     * series (ticker ends in "GAME"), for {@link #fetchTeamScoringTrends}; player names if this is a
+     * series (ticker ends in "GAME"), for {@link #fetchTeamRecentForm}; player names if this is a
      * player-prop series, for {@link #fetchPlayerRecentStatsBulk} — Kalshi labels a player-prop
      * market "{Player Name}: {threshold}+" consistently (confirmed live for NFL and NBA), so the name
      * is just everything before the first ": ".
@@ -247,24 +249,29 @@ public class SportsCatalogService {
     }
 
     /**
-     * Bulk-fetches a compact recent-scoring-trend summary for every distinct team appearing in this
-     * sport's Moneyline game(s) today — so the model gets the stats signal it needs for an ENTIRE
-     * slate up front, in this same tool call, instead of calling GetTeamRecentFormTool once per team.
-     * That doesn't scale: a single College Football Saturday can have 90+ games / 180+ teams, far more
-     * than the agentic loop's iteration budget could otherwise cover one team at a time — which
-     * previously led to the model only deeply researching a handful of "high-profile" games and
-     * giving up on the rest of the slate. Team names are parsed from each game's "{Team A} vs
-     * {Team B}" title, which Kalshi provides consistently at the event level across every sport this
-     * app covers (confirmed live across all 5 target sports).
+     * Bulk-fetches the full recent game-by-game log for every distinct team appearing in this sport's
+     * Moneyline game(s) today — so the model gets the stats signal it needs for an ENTIRE slate up
+     * front, in this same tool call, instead of calling GetTeamRecentFormTool once per team. That
+     * doesn't scale: a single College Football Saturday can have 90+ games / 180+ teams, far more than
+     * the agentic loop's iteration budget could otherwise cover one team at a time — which previously
+     * led to the model only deeply researching a handful of "high-profile" games and giving up on the
+     * rest of the slate. Returns the FULL per-game log (not a compressed average) — confirmed in
+     * production that an average alone wasn't enough, since the required play format demands citing
+     * specific recent results, so a compressed bulk field still left the model calling
+     * GetTeamRecentFormTool individually for nearly every team it seriously considered; this costs no
+     * extra ESPN calls, since {@code getTeamRecentForm} already fetches the full log internally
+     * regardless. Team names are parsed from each game's "{Team A} vs {Team B}" title, which Kalshi
+     * provides consistently at the event level across every sport this app covers (confirmed live
+     * across all 5 target sports).
      */
-    private List<TeamScoringTrend> fetchTeamScoringTrends(List<TeamLookup> lookups) {
+    private List<TeamRecentForm> fetchTeamRecentForm(List<TeamLookup> lookups) {
         return lookups.stream().distinct().toList().parallelStream()
                 .map(lk -> {
                     try {
-                        return sportsAnalyticsService.getTeamScoringTrend(
+                        return sportsAnalyticsService.getTeamRecentForm(
                                 lk.espnSport(), lk.espnLeague(), lk.teamName(), BOARD_TREND_LOOKBACK_GAMES);
                     } catch (RuntimeException e) {
-                        log.warn("Sport board: scoring trend for {} ({}/{}) failed: {}",
+                        log.warn("Sport board: recent form for {} ({}/{}) failed: {}",
                                 lk.teamName(), lk.espnSport(), lk.espnLeague(), e.getMessage());
                         return null;
                     }

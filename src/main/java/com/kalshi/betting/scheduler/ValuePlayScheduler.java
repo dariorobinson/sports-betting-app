@@ -737,19 +737,21 @@ public class ValuePlayScheduler {
      *  "Call GetSportBoardTool with sport=X" lead-in is stripped — GetSportBoardTool isn't available
      *  for these tasks at all anymore, see {@link OrchestratorService#RECORD_PLAY_TOOL_CLASSES}) plus
      *  the already-fetched, already-sliced board data embedded directly as JSON. Keeps the full
-     *  board's {@code teamScoringTrends}/{@code playerRecentStats}/{@code gameWeather} as-is (not
+     *  board's {@code teamRecentForm}/{@code playerRecentStats}/{@code gameWeather} as-is (not
      *  further pruned to just this slice's teams/players) — simpler, and still a small fraction of
      *  what repeated full-board tool calls used to cost. */
     private SportTask buildTask(String label, String templatePrompt, SportBoard fullBoard,
                                  List<SportBoard.MarketGroup> groups, List<String> assignedGames) {
-        SportBoard sliced = new SportBoard(fullBoard.sport(), groups, fullBoard.teamScoringTrends(),
+        SportBoard sliced = new SportBoard(fullBoard.sport(), groups, fullBoard.teamRecentForm(),
                 fullBoard.playerRecentStats(), fullBoard.gameWeather(), fullBoard.injuryReports());
         String body = templatePrompt.substring(templatePrompt.indexOf("Evaluate "));
         String prompt = "Today's board data for this sport/category — including every team's current "
-                + "injury report (injuryReports) — is already fetched and provided below as JSON. "
-                + "GetSportBoardTool and GetInjuryReportTool are NOT available for this task, there's "
-                + "no need to call either one (or ask for this data any other way) — a team missing "
-                + "from injuryReports simply has nothing currently listed. " + body
+                + "injury report (injuryReports) and full recent game-by-game log (teamRecentForm, "
+                + "newest first, use it for specific-result citations like \"beat Kentucky 28-14\") — "
+                + "is already fetched and provided below as JSON. GetSportBoardTool, GetInjuryReportTool, "
+                + "and GetTeamRecentFormTool are NOT available for this task, there's no need to call "
+                + "any of them (or ask for this data any other way) — a team missing from injuryReports "
+                + "simply has nothing currently listed. " + body
                 + "\n\nBOARD DATA:\n" + ToolServices.toJson(sliced);
         return new SportTask(label, prompt, assignedGames);
     }
