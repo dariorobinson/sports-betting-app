@@ -5,6 +5,10 @@ import com.kalshi.betting.orchestrator.OrchestratorService;
 import com.kalshi.betting.orchestrator.RecordedPlay;
 import com.kalshi.betting.orchestrator.ToolServices;
 import com.kalshi.betting.service.SportsCatalogService;
+import com.kalshi.betting.sportsdata.PlayerRecentStats;
+import com.kalshi.betting.sportsdata.TeamInjuryReport;
+import com.kalshi.betting.sportsdata.TeamRecentForm;
+import com.kalshi.betting.web.dto.CompactMarket;
 import com.kalshi.betting.web.dto.SportBoard;
 import net.dv8tion.jda.api.JDA;
 import org.slf4j.Logger;
@@ -16,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -733,27 +738,110 @@ public class ValuePlayScheduler {
         return result;
     }
 
-    /** Builds one task's prompt: the template's own "Evaluate ONLY/EVERY ..." instructions (its
-     *  "Call GetSportBoardTool with sport=X" lead-in is stripped — GetSportBoardTool isn't available
-     *  for these tasks at all anymore, see {@link OrchestratorService#RECORD_PLAY_TOOL_CLASSES}) plus
-     *  the already-fetched, already-sliced board data embedded directly as JSON. Keeps the full
-     *  board's {@code teamRecentForm}/{@code playerRecentStats}/{@code gameWeather} as-is (not
-     *  further pruned to just this slice's teams/players) — simpler, and still a small fraction of
-     *  what repeated full-board tool calls used to cost. */
+    /**
+     * Builds one task's prompt: the template's own "Evaluate ONLY/EVERY ..." instructions (its "Call
+     * GetSportBoardTool with sport=X" lead-in is stripped — GetSportBoardTool isn't available for
+     * these tasks at all anymore, see {@link OrchestratorService#RECORD_PLAY_TOOL_CLASSES}) plus the
+     * already-fetched board data, PRUNED to just the teams/players actually appearing in this task's
+     * own game slice, embedded directly as JSON.
+     * <p>
+     * Confirmed in production this pruning isn't optional: before it existed, every task embedded the
+     * FULL sport-wide {@code teamRecentForm}/{@code playerRecentStats}/{@code injuryReports} —
+     * including every team/player in every OTHER task's games too — so a narrowly-scoped task like
+     * "NHL — First Goalscorer" (2 games) still burned ~105,000 input tokens reading data for the
+     * sport's entire slate, and a single busy task ("NBA — Threes Made") ran up 3.3 MILLION
+     * cache_read tokens in one task alone. Pruning to just this task's own teams/players is the fix.
+     */
     private SportTask buildTask(String label, String templatePrompt, SportBoard fullBoard,
                                  List<SportBoard.MarketGroup> groups, List<String> assignedGames) {
-        SportBoard sliced = new SportBoard(fullBoard.sport(), groups, fullBoard.teamRecentForm(),
-                fullBoard.playerRecentStats(), fullBoard.gameWeather(), fullBoard.injuryReports());
+        Set<String> relevantTeams = extractTeamNames(groups);
+        Set<String> relevantPlayers = extractPlayerNames(groups);
+
+        List<TeamRecentForm> teamForm = fullBoard.teamRecentForm().stream()
+                .filter(f -> matchesAny(f.team(), relevantTeams))
+                .toList();
+        List<PlayerRecentStats> playerStats = fullBoard.playerRecentStats().stream()
+                .filter(p -> matchesAny(p.player(), relevantPlayers))
+                .toList();
+        List<TeamInjuryReport> injuryReports = fullBoard.injuryReports().stream()
+                .filter(r -> matchesAny(r.team(), relevantTeams))
+                .toList();
+
+        SportBoard sliced = new SportBoard(fullBoard.sport(), groups, teamForm, playerStats,
+                fullBoard.gameWeather(), injuryReports);
         String body = templatePrompt.substring(templatePrompt.indexOf("Evaluate "));
-        String prompt = "Today's board data for this sport/category — including every team's current "
-                + "injury report (injuryReports) and full recent game-by-game log (teamRecentForm, "
-                + "newest first, use it for specific-result citations like \"beat Kentucky 28-14\") — "
-                + "is already fetched and provided below as JSON. GetSportBoardTool, GetInjuryReportTool, "
-                + "and GetTeamRecentFormTool are NOT available for this task, there's no need to call "
-                + "any of them (or ask for this data any other way) — a team missing from injuryReports "
-                + "simply has nothing currently listed. " + body
+        String prompt = "Today's board data for this sport/category — including every relevant team's "
+                + "current injury report (injuryReports) and full recent game-by-game log "
+                + "(teamRecentForm, newest first, use it for specific-result citations like \"beat "
+                + "Kentucky 28-14\") — is already fetched and provided below as JSON. GetSportBoardTool, "
+                + "GetInjuryReportTool, and GetTeamRecentFormTool are NOT available for this task, "
+                + "there's no need to call any of them (or ask for this data any other way) — a team "
+                + "missing from injuryReports simply has nothing currently listed. " + body
                 + "\n\nBOARD DATA:\n" + ToolServices.toJson(sliced);
         return new SportTask(label, prompt, assignedGames);
+    }
+
+    /** Every team name appearing in any game across these groups, parsed from each
+     *  {@code CompactGame.title()}'s "{Team A} vs {Team B}" shape. */
+    private static Set<String> extractTeamNames(List<SportBoard.MarketGroup> groups) {
+        Set<String> teams = new HashSet<>();
+        for (SportBoard.MarketGroup group : groups) {
+            for (SportBoard.CompactGame game : group.games()) {
+                if (game.title() != null && game.title().contains(" vs ")) {
+                    String[] parts = game.title().split(" vs ", 2);
+                    teams.add(parts[0].trim());
+                    teams.add(parts[1].trim());
+                }
+            }
+        }
+        return teams;
+    }
+
+    /** Every player name appearing in a player-prop market label across these groups — same
+     *  "{Player Name}: {threshold}+" / bare-name parsing {@code SportsCatalogService} already uses
+     *  when bulk-fetching, duplicated here since that parser is private to a different package. */
+    private static Set<String> extractPlayerNames(List<SportBoard.MarketGroup> groups) {
+        Set<String> players = new HashSet<>();
+        for (SportBoard.MarketGroup group : groups) {
+            if (!group.marketType().contains("(player prop)")) {
+                continue;
+            }
+            for (SportBoard.CompactGame game : group.games()) {
+                for (CompactMarket market : game.markets()) {
+                    String label = market.label();
+                    if (label == null || label.isBlank()) {
+                        continue;
+                    }
+                    int colon = label.indexOf(": ");
+                    players.add((colon >= 0 ? label.substring(0, colon) : label).trim());
+                }
+            }
+        }
+        return players;
+    }
+
+    /** Lenient match (case/punctuation-insensitive substring either direction) between a bulk-fetched
+     *  record's own name (ESPN's resolved display name, e.g. "Dallas Mavericks") and a name parsed
+     *  from Kalshi's board data (e.g. "Dallas") — these come from two different naming conventions
+     *  that don't always match exactly, so this deliberately errs toward keeping a record rather than
+     *  risking dropping one a task actually needs; a few extra unmatched records slipping through
+     *  costs a little size, but dropping a genuinely needed one would be a real correctness bug. */
+    private static boolean matchesAny(String recordName, Set<String> candidates) {
+        if (recordName == null || recordName.isBlank()) {
+            return false;
+        }
+        String normalizedRecord = normalizeForMatch(recordName);
+        for (String candidate : candidates) {
+            String normalizedCandidate = normalizeForMatch(candidate);
+            if (normalizedRecord.contains(normalizedCandidate) || normalizedCandidate.contains(normalizedRecord)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeForMatch(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", "").trim();
     }
 
     /** Splits {@code items} into {@code numParts} contiguous, roughly-equal-sized chunks (last one

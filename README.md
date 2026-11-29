@@ -46,6 +46,16 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   via production logs to get called 8-10 times in single tasks that only recorded 2 plays each; neither
   is offered to these tasks anymore, for the same reason GetSportBoardTool isn't.
 
+  These three bulk fields are then PRUNED down to just the teams/players actually appearing in each
+  task's own slice before being embedded — not the whole sport's roster. This turned out to matter a
+  lot: without it, a narrowly-scoped task like "NHL — First Goalscorer" (2 games) was still burning
+  ~105,000 input tokens reading data for every team and player in the *entire* NHL slate, including
+  sports/categories it had nothing to do with, and a single busy task ("NBA — Threes Made") ran up
+  3.3 million cache_read tokens by itself — confirmed directly from production logs, not guessed.
+  Pruning to each task's own relevant teams/players (verified live: a 97% JSON size reduction for a
+  typical narrow slice) is what actually brings a task's embedded payload down to what it needs,
+  rather than the whole sport's worth of data every single sibling task was otherwise carrying.
+
   On a quiet day, each task just gets its one full slice; any category having an unusually busy day
   (more games than one task can realistically go deep on) automatically splits into up to a few
   sub-tasks, each embedding ONLY its own chunk of games — so a split task's prompt shrinks along with
