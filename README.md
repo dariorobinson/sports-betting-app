@@ -81,6 +81,17 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   DMed to one pre-authorized
   Discord user. Nothing is ever placed — see [`docs/instructions.md`](src/main/resources/docs/instructions.md)
   for the exact methodology the model follows.
+- Every night at midnight (America/Chicago),
+  [`PlayGradingScheduler`](src/main/java/com/kalshi/betting/scheduler/PlayGradingScheduler.java) grades
+  the plays the 7:30am report recommended that day and DMs a green/red record of how they actually
+  did — e.g. "Yesterday's Plays: 6-2 (75%)" followed by each play marked ✅/❌. Each 7:30am run persists
+  its final play list via [`PlayRecordStore`](src/main/java/com/kalshi/betting/service/PlayRecordStore.java)
+  (a flat JSON file under `./data/` by default — no database), and the grading job checks each
+  recommended market's real settlement result straight from Kalshi
+  (`Market.status`/`Market.result` via [`PlayGradingService`](src/main/java/com/kalshi/betting/service/PlayGradingService.java)
+  — `"yes"`/`"no"` compared against the play's own `recommendedSide`) — zero Anthropic API calls
+  involved, this whole job is plain Java. A play whose market hasn't settled yet (postponed/delayed
+  game) stays pending and is automatically re-checked on the next run rather than being dropped.
 - You can also just DM the bot directly any time, with three tiers of scope: a request narrower than a
   whole sport ("what's Kalshi pricing the Chiefs game at", "Luka's scoring prop tonight") is researched
   inline in that one chat turn; a request scoped to one WHOLE sport ("give me NBA plays", "NFL player
@@ -133,6 +144,7 @@ are public. Order books and settlement/P&L history require them.
 | `PORT` | `8080` | HTTP port |
 | `SERVER_ADDRESS` | `127.0.0.1` | Bind address. **Leave this on loopback for any deployed environment** — this app's own API has no auth by default, so only a co-located process (e.g. a Discord bot on the same box) should be able to reach it. Only widen this behind your own reverse proxy / security-group rules. |
 | `APP_API_KEY` | unset | If set, requires a matching `X-App-Api-Key` header on all `/api/**` calls except `/api/status`. Defense-in-depth on top of the loopback binding, not a replacement for it. |
+| `APP_DATA_DIR` | `./data` | Where `PlayRecordStore` persists each day's recommended plays for the midnight grading job (`play-outcomes.json`). |
 | `KALSHI_CONNECT_TIMEOUT` / `KALSHI_READ_TIMEOUT` | `10s` / `30s` | Timeouts for calls to Kalshi. Steady-state calls finish in well under a second; these are generous enough to survive a cold JVM's first HTTPS call without tripping. |
 
 Hit `GET /api/status` any time (no key needed) to confirm what a running instance is actually
@@ -159,6 +171,9 @@ curl localhost:8080/api/pnl
 
 # Manually trigger the daily value-play research + Discord report on demand
 curl -X POST localhost:8080/api/scheduler/value-plays/run
+
+# Manually trigger the green/red grading report on demand (instead of waiting for midnight)
+curl -X POST localhost:8080/api/scheduler/value-plays/grade
 ```
 
 ## Discord bot
@@ -210,7 +225,7 @@ service/       Sports catalog browsing (series -> events -> markets), P&L tracki
 sportsdata/    ESPN-backed team/player analytics (standings, head-to-head, recent form, box scores)
 web/           This app's own REST API + DTOs
 discord/       JDA-based Discord bot (gateway connection, DM/allowlist gate)
-scheduler/     Daily value-play report (research + Discord DM)
+scheduler/     Daily value-play report (research + Discord DM) + midnight green/red grading job
 orchestrator/  Anthropic tool-calling loop + tool classes wrapping the sportsdata/service layers
 ```
 
@@ -230,4 +245,6 @@ Kalshi) won't exist. Also, its auto-configured `ObjectMapper` is the newer Jacks
 - `tools/mispricing_pipeline.py` is a separate, standalone local script (Python stdlib only) that
   compares `sports-stats-analyst` subagent estimates against live Kalshi prices — unrelated to the
   Discord bot's own research flow, see [`tools/README.md`](tools/README.md).
-- No persistence/database — it's a thin, stateless pass-through to Kalshi and ESPN.
+- No database — the only persistence is a flat JSON file (`./data/play-outcomes.json` by default,
+  `APP_DATA_DIR` to override) recording each day's plays for the midnight grading job; everything
+  else is a thin, stateless pass-through to Kalshi and ESPN.

@@ -57,6 +57,20 @@ public class RecordPlayTool implements Supplier<String> {
             + "before it's shown to the user.")
     public String eventTicker;
 
+    @JsonPropertyDescription("The exact ticker value from the board data's CompactMarket entry for "
+            + "this specific play — copy it verbatim character-for-character, never guess or "
+            + "reconstruct it. This is the one specific market (not the whole event) being "
+            + "recommended; used to check the real settlement result after the game ends.")
+    public String marketTicker;
+
+    @JsonPropertyDescription("Either \"yes\" or \"no\" — whether you're recommending buying YES or NO "
+            + "on marketTicker. Almost always \"yes\", since the board data already gives you "
+            + "yes-side pricing matching your line. Use \"no\" only when you're recommending the "
+            + "opposite of what that ticker's yes side states (e.g. recommending Under when the "
+            + "ticker's own label is an Over line) — in that case make sure americanOdds and "
+            + "impliedProbabilityPercent are the NO side's numbers, not the yes side's.")
+    public String recommendedSide;
+
     @Override
     public String get() {
         return "Recorded.";

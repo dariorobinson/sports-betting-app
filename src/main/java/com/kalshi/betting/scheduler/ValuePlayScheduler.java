@@ -4,6 +4,7 @@ import com.kalshi.betting.discord.DiscordMessages;
 import com.kalshi.betting.orchestrator.OrchestratorService;
 import com.kalshi.betting.orchestrator.RecordedPlay;
 import com.kalshi.betting.orchestrator.ToolServices;
+import com.kalshi.betting.service.PlayRecordStore;
 import com.kalshi.betting.service.SportsCatalogService;
 import com.kalshi.betting.sportsdata.PlayerRecentStats;
 import com.kalshi.betting.sportsdata.TeamInjuryReport;
@@ -18,6 +19,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -326,14 +329,16 @@ public class ValuePlayScheduler {
     private final ObjectProvider<JDA> jdaProvider;
     private final OrchestratorService orchestratorService;
     private final SportsCatalogService sportsCatalogService;
+    private final PlayRecordStore playRecordStore;
     private final String authorizedUserId;
 
     public ValuePlayScheduler(ObjectProvider<JDA> jdaProvider, OrchestratorService orchestratorService,
-                               SportsCatalogService sportsCatalogService,
+                               SportsCatalogService sportsCatalogService, PlayRecordStore playRecordStore,
                                @Value("${discord.authorized-user-id}") String authorizedUserId) {
         this.jdaProvider = jdaProvider;
         this.orchestratorService = orchestratorService;
         this.sportsCatalogService = sportsCatalogService;
+        this.playRecordStore = playRecordStore;
         this.authorizedUserId = authorizedUserId;
     }
 
@@ -359,9 +364,10 @@ public class ValuePlayScheduler {
             return "Skipped: DISCORD_AUTHORIZED_USER_ID is not set.";
         }
 
-        String message = runResearch();
-        notifyUser(jda, message);
-        return message;
+        ReportResult result = runTasks(buildTasksForToday(CATEGORY_TEMPLATES));
+        playRecordStore.append(LocalDate.now(ZoneId.of(ZONE)), result.plays());
+        notifyUser(jda, result.text());
+        return result.text();
     }
 
     /**
@@ -374,7 +380,7 @@ public class ValuePlayScheduler {
      * manual REST trigger).
      */
     public String runResearch() {
-        return runTasks(buildTasksForToday(CATEGORY_TEMPLATES));
+        return runTasks(buildTasksForToday(CATEGORY_TEMPLATES)).text();
     }
 
     /**
@@ -402,7 +408,7 @@ public class ValuePlayScheduler {
                     .map(CategoryTemplate::sportKey).distinct().sorted().toList();
             return "Unknown sport \"" + sportKey + "\" — known sports: " + knownSports;
         }
-        return runTasks(buildTasksForToday(matching));
+        return runTasks(buildTasksForToday(matching)).text();
     }
 
     /** Below this, a play isn't included at all — enforced here in plain Java (see {@link #runTasks}),
@@ -437,7 +443,14 @@ public class ValuePlayScheduler {
      *  raise it if it proves reliable and more speed is wanted. */
     private static final int TASK_CONCURRENCY = 5;
 
-    private String runTasks(List<SportTask> tasks) {
+    /** The formatted report alongside the exact deduped/filtered plays it was built from — so the
+     *  7:30am cron path ({@link #execute()}) can persist those plays via {@link PlayRecordStore} for
+     *  the midnight grading job, without on-demand chat-triggered callers ({@link #runResearch()},
+     *  {@link #runResearchForSport(String)}) needing to care about the play list at all. */
+    private record ReportResult(String text, List<RecordedPlay> plays) {
+    }
+
+    private ReportResult runTasks(List<SportTask> tasks) {
         List<RecordedPlay> allPlays = new ArrayList<>();
         ExecutorService executor = Executors.newFixedThreadPool(Math.min(TASK_CONCURRENCY, Math.max(1, tasks.size())));
         try {
@@ -461,7 +474,7 @@ public class ValuePlayScheduler {
         List<RecordedPlay> finalPlays = dedupeFilterSort(comboEligible);
         log.info("Combined report: {} plays recorded across all tasks, {} combo-eligible, {} after dedupe/filter",
                 allPlays.size(), comboEligible.size(), finalPlays.size());
-        return formatReport(finalPlays);
+        return new ReportResult(formatReport(finalPlays), finalPlays);
     }
 
     /** Runs one task's research call and returns whatever plays it recorded — never throws, a failed

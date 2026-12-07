@@ -34,6 +34,8 @@ app:
   # Optional shared-secret header required on /api/** (except /api/status) — defense-in-depth on
   # top of the loopback binding above, in case that binding is ever loosened. Unset = disabled.
   api-key: ${APP_API_KEY:}
+  # Where PlayRecordStore persists each day's recommended plays for the midnight grading job.
+  data-dir: ${APP_DATA_DIR:./data}
 
 kalshi:
   # Production: https://api.elections.kalshi.com/trade-api/v2
