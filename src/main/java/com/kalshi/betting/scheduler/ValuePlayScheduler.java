@@ -307,11 +307,16 @@ public class ValuePlayScheduler {
             structured ESPN tools don't cover — prefer the structured tools first since their numbers are \
             exact.
 
-            Actively look for plays in the 50-70% implied range — that's the sweet spot this report wants \
-            more of. A 30-50% implied play is lower priority: still worth recording if it's genuinely the \
-            best thing you found for that player/game and nothing in the 50-70% range covers it, but \
-            don't let a borderline 30-50% play crowd out a real 50-70% opportunity you didn't look hard \
-            enough for. Don't bother recording anything below 30% implied at all — it'll just be dropped.
+            A play only clears the bar if BOTH are true: your own estimated probability is 75% or \
+            higher, AND your estimate beats Kalshi's implied probability by at least 10 percentage \
+            points. Kalshi's implied probability itself is never a filter on its own — a 20% implied \
+            play with an 85% estimate clears the bar just as much as a 60% implied one with a 90% \
+            estimate does. Don't bother recording a play that doesn't meet BOTH thresholds — it'll \
+            just be dropped.
+
+            Among plays that do clear the bar, when the same player has more than one that could be \
+            recorded, prefer the one where Kalshi's implied probability falls in the 50-70% range — \
+            that's still the sweet spot this report wants more of when something has to be chosen.
 
             Call RecordPlayTool once for EACH play that clears the bar — do not ALSO write the play out \
             as text anywhere; that tool call is the entire deliverable now. Call it zero times if nothing \
@@ -411,13 +416,19 @@ public class ValuePlayScheduler {
         return runTasks(buildTasksForToday(matching)).text();
     }
 
-    /** Below this, a play isn't included at all — enforced here in plain Java (see {@link #runTasks}),
-     *  not by asking the model to self-police it. {@link #VALUE_METHODOLOGY} also tells each task not
-     *  to bother recording one in the first place (fewer wasted tool calls), but this is the
+    /** A play needs the model's OWN estimated probability at or above this, regardless of what
+     *  Kalshi's implied probability is — enforced here in plain Java (see {@link #runTasks}), not by
+     *  asking the model to self-police it. {@link #VALUE_METHODOLOGY} also tells each task not to
+     *  bother recording one in the first place (fewer wasted tool calls), but this is the
      *  authoritative backstop — the same lesson already learned for narration leakage and
      *  game/market-type coverage in this same class: a prompt-only rule isn't reliable enough to trust
      *  alone for something this mechanically checkable. */
-    private static final int MIN_IMPLIED_PROBABILITY_PERCENT = 30;
+    private static final int MIN_ESTIMATED_PROBABILITY_PERCENT = 75;
+    /** A play also needs at least this much daylight between the model's estimate and Kalshi's
+     *  implied probability ({@link RecordedPlay#gap()}) — a 76% estimate against a 74% implied price
+     *  clears {@link #MIN_ESTIMATED_PROBABILITY_PERCENT} but isn't a real pricing gap, so it still
+     *  doesn't count as "value." */
+    private static final int MIN_GAP_PERCENT = 10;
     /** A play's implied probability in this range is preferred over anything outside it when the same
      *  player has more than one recorded play (see {@link #dedupeFilterSort}) — see
      *  {@link #VALUE_METHODOLOGY} for why this band specifically. */
@@ -511,18 +522,22 @@ public class ValuePlayScheduler {
 
     /**
      * Collapses the whole run's recorded plays down to what actually gets shown: drop anything below
-     * {@link #MIN_IMPLIED_PROBABILITY_PERCENT}, then collapse every player who shows up in more than
-     * one play — even under completely different prop types — down to their single most valuable one
-     * (confirmed in production: the same player got recorded under both a points prop and a rebounds
-     * prop from two different tasks, since neither task knows what the others found). "Most valuable"
-     * prefers the {@link #PREFERRED_BAND_LOW}-{@link #PREFERRED_BAND_HIGH}% implied band over a larger
-     * raw gap outside it, matching the same preference tasks are told to research toward. Team-level
-     * plays (empty {@code playerName}) are never deduped against each other — the same team showing up
-     * in both a Moneyline and a Spread play is expected, not a duplicate.
+     * {@link #MIN_ESTIMATED_PROBABILITY_PERCENT} or below {@link #MIN_GAP_PERCENT} of daylight from
+     * Kalshi's implied price (Kalshi's implied probability itself is never used as a filter — only the
+     * model's own confidence and its edge over the market matter), then collapse every player who
+     * shows up in more than one play — even under completely different prop types — down to their
+     * single most valuable one (confirmed in production: the same player got recorded under both a
+     * points prop and a rebounds prop from two different tasks, since neither task knows what the
+     * others found). "Most valuable" prefers the {@link #PREFERRED_BAND_LOW}-{@link #PREFERRED_BAND_HIGH}%
+     * implied band over a larger raw gap outside it, matching the same preference tasks are told to
+     * research toward. Team-level plays (empty {@code playerName}) are never deduped against each
+     * other — the same team showing up in both a Moneyline and a Spread play is expected, not a
+     * duplicate.
      */
     private List<RecordedPlay> dedupeFilterSort(List<RecordedPlay> plays) {
         List<RecordedPlay> aboveFloor = plays.stream()
-                .filter(p -> p.impliedProbabilityPercent() >= MIN_IMPLIED_PROBABILITY_PERCENT)
+                .filter(p -> p.estimatedProbabilityPercent() >= MIN_ESTIMATED_PROBABILITY_PERCENT
+                        && p.gap() >= MIN_GAP_PERCENT)
                 .toList();
 
         Map<String, RecordedPlay> bestByPlayer = new LinkedHashMap<>();

@@ -71,8 +71,10 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   prose. That's what lets the final assembly step be plain, free, deterministic Java instead of one or
   two more paid Anthropic calls just to clean up what the model wrote: once every task's plays are
   collected, [`ValuePlayScheduler`](src/main/java/com/kalshi/betting/scheduler/ValuePlayScheduler.java)
-  itself drops anything priced below 30% implied, drops anything whose event isn't currently
-  combo-eligible on Kalshi — checked live per event via
+  itself drops anything where the model's own estimated probability is below 75%, or where that
+  estimate beats Kalshi's implied probability by less than 10 percentage points (Kalshi's implied
+  price itself is never used as a filter — only the model's confidence and its edge over the market
+  are), drops anything whose event isn't currently combo-eligible on Kalshi — checked live per event via
   [`SportsCatalogService.isComboEligible`](src/main/java/com/kalshi/betting/service/SportsCatalogService.java),
   since that's a real per-event fact (whether the event appears in any currently-open multivariate
   collection), not something inferable from market type or asserted by the model — collapses the same
