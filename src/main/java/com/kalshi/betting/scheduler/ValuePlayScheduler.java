@@ -370,7 +370,15 @@ public class ValuePlayScheduler {
         }
 
         ReportResult result = runTasks(buildTasksForToday(CATEGORY_TEMPLATES));
-        playRecordStore.append(LocalDate.now(ZoneId.of(ZONE)), result.plays());
+        try {
+            playRecordStore.append(LocalDate.now(ZoneId.of(ZONE)), result.plays());
+        } catch (Exception e) {
+            // Persisting for tonight's grading job is secondary to actually delivering today's
+            // report — never let a storage problem silently swallow the research this run already
+            // paid for and completed.
+            log.error("Failed to persist today's plays for grading — the report below will still be "
+                    + "sent, but tonight's grading job won't see today's plays", e);
+        }
         notifyUser(jda, result.text());
         return result.text();
     }

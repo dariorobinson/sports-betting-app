@@ -45,6 +45,10 @@ public class PlayRecordStore {
         this.storeFile = new File(dir, "play-outcomes.json");
     }
 
+    /** @throws IllegalStateException if the file exists but can't be parsed — deliberately NOT
+     *          treated as "empty" (that was a real production bug: a parse failure silently became an
+     *          empty list, which {@link #saveAll} then happily persisted, permanently erasing a full
+     *          day's plays). An empty list is only ever "correct" when there's genuinely no file yet. */
     public synchronized List<PlayOutcome> loadAll() {
         if (!storeFile.exists()) {
             return new ArrayList<>();
@@ -53,8 +57,9 @@ public class PlayRecordStore {
             PlayOutcome[] outcomes = MAPPER.readValue(storeFile, PlayOutcome[].class);
             return new ArrayList<>(List.of(outcomes));
         } catch (IOException e) {
-            log.error("Failed to read play-outcome store at {} — treating as empty", storeFile.getAbsolutePath(), e);
-            return new ArrayList<>();
+            throw new IllegalStateException("Failed to read play-outcome store at "
+                    + storeFile.getAbsolutePath() + " — refusing to treat this as empty, since that would "
+                    + "let a subsequent save silently erase whatever is actually in the file", e);
         }
     }
 

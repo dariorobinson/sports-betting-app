@@ -63,7 +63,19 @@ public class PlayGradingScheduler {
             return "Skipped: DISCORD_AUTHORIZED_USER_ID is not set.";
         }
 
-        List<PlayOutcome> all = playRecordStore.loadAll();
+        List<PlayOutcome> all;
+        try {
+            all = playRecordStore.loadAll();
+        } catch (Exception e) {
+            // Deliberately do NOT fall back to an empty list here and carry on — that's exactly the
+            // bug that once erased a full day's plays (grading "graded" an empty list, then saved it
+            // right back over the real file). Fail the run loudly instead; nothing gets touched.
+            log.error("Failed to load play-outcome store — aborting this grading run without touching the file", e);
+            String message = "Grading failed: could not read the persisted plays (see server logs). "
+                    + "Nothing was graded or overwritten this run.";
+            notifyUser(jda, message);
+            return message;
+        }
         List<PlayOutcome> graded = new ArrayList<>(all.size());
         List<PlayOutcome> newlyResolvedFromEarlierDays = new ArrayList<>();
         LocalDate yesterday = LocalDate.now(ZoneId.of(ZONE)).minusDays(1);

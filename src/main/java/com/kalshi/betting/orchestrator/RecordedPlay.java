@@ -1,5 +1,6 @@
 package com.kalshi.betting.orchestrator;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.kalshi.betting.orchestrator.tool.RecordPlayTool;
 
 /**
@@ -7,6 +8,14 @@ import com.kalshi.betting.orchestrator.tool.RecordPlayTool;
  * of free-text prose. Existing so the scheduler can dedupe, floor-filter, band-sort, and format the
  * final report in plain deterministic Java — no second/third Anthropic call needed just to clean up
  * free-text prose after the fact, which is what made this whole pipeline slow and expensive to run.
+ * <p>
+ * {@code @JsonIgnoreProperties(ignoreUnknown = true)} matters here specifically because this record
+ * also gets persisted/reloaded as JSON by {@code PlayRecordStore} (not just serialized one-way for a
+ * tool result): Jackson auto-serializes {@link #isPlayerProp()} as a bean-style {@code "playerProp"}
+ * property even though it isn't a record component, so without this annotation, reading a
+ * previously-written file back fails with an unrecognized-property error — confirmed live as the
+ * cause of a real data-loss incident, where that failure was silently swallowed by
+ * {@code PlayRecordStore#loadAll} and an empty list was written back over real persisted history.
  *
  * @param playerName empty string (never null) for a team-level market (Moneyline/Spread/Point
  *                    Total/Team Total/Both Teams to Score) — only set for an individual player prop,
@@ -19,6 +28,7 @@ import com.kalshi.betting.orchestrator.tool.RecordPlayTool;
  * @param recommendedSide "yes" or "no" — which side of marketTicker is being recommended; compared
  *                         against that market's settled {@code result} to grade the play.
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record RecordedPlay(String league, String displaySubject, String marketType, String line,
                             String americanOdds, int impliedProbabilityPercent, int estimatedProbabilityPercent,
                             String reasoning, String playerName, String eventTicker, String marketTicker,

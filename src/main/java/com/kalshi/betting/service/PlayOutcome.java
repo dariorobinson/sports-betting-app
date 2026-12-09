@@ -1,5 +1,6 @@
 package com.kalshi.betting.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.kalshi.betting.orchestrator.RecordedPlay;
 
 import java.time.LocalDate;
@@ -12,6 +13,7 @@ import java.time.LocalDate;
  * @param status "PENDING" (not yet settled / not yet checked), "GREEN" (recommended side won), or
  *               "RED" (recommended side lost).
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record PlayOutcome(LocalDate datePosted, RecordedPlay play, String status) {
 
     public static final String PENDING = "PENDING";
