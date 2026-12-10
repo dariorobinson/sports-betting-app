@@ -1,6 +1,7 @@
 package com.kalshi.betting.scheduler;
 
 import com.kalshi.betting.discord.DiscordMessages;
+import com.kalshi.betting.orchestrator.RecordedPlay;
 import com.kalshi.betting.service.PlayGradingService;
 import com.kalshi.betting.service.PlayOutcome;
 import com.kalshi.betting.service.PlayRecordStore;
@@ -124,7 +125,7 @@ public class PlayGradingScheduler {
             }
             sb.append("\n\n");
             for (PlayOutcome o : yesterdaysPlays) {
-                sb.append(statusEmoji(o.status())).append(" ").append(o.play().format()).append("\n\n");
+                sb.append(statusEmoji(o.status())).append(" ").append(formatPlayLine(o.play())).append("\n\n");
             }
         }
 
@@ -132,7 +133,7 @@ public class PlayGradingScheduler {
             sb.append("\nPreviously pending, now resolved:\n\n");
             for (PlayOutcome o : newlyResolvedFromEarlierDays) {
                 sb.append(statusEmoji(o.status())).append(" (").append(o.datePosted()).append(") ")
-                        .append(o.play().format()).append("\n\n");
+                        .append(formatPlayLine(o.play())).append("\n\n");
             }
         }
 
@@ -145,6 +146,15 @@ public class PlayGradingScheduler {
             case PlayOutcome.RED -> "❌";
             default -> "⏳";
         };
+    }
+
+    /** Enough to tell which exact play this was — subject, market type, and line — but no odds,
+     *  implied/estimated probabilities, or reasoning (that's all in the 7:30am report already; this
+     *  is a pass/fail scoreboard, not a second copy of the research). Same subject/market/line
+     *  prefix {@link RecordedPlay#format()} uses, just without the trailing odds/probabilities and
+     *  reasoning line. */
+    private String formatPlayLine(RecordedPlay play) {
+        return "%s — %s: %s".formatted(play.displaySubject(), play.marketType(), play.line());
     }
 
     private void notifyUser(JDA jda, String message) {
