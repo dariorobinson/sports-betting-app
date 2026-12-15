@@ -630,7 +630,9 @@ public class ValuePlayScheduler {
     /** Builds the final Discord-facing report straight from structured data — deterministic, so there's
      *  no formatting drift, no narration to leak, and no empty "no plays for X" filler for a category
      *  that recorded nothing (it simply isn't mentioned, which previous free-text reports always did
-     *  with several paragraphs of boilerplate per report). */
+     *  with several paragraphs of boilerplate per report). A play featured in "Picks of the Day" is NOT
+     *  also repeated in its league's section below — it was confusing to see the exact same play twice
+     *  in one report, once highlighted and once again further down. */
     private String formatReport(List<RecordedPlay> plays) {
         if (plays.isEmpty()) {
             return "Today's value plays\n\nNo plays cleared the bar today.\n";
@@ -643,8 +645,12 @@ public class ValuePlayScheduler {
                 report.append(pick.format()).append("\n\n");
             }
         }
+        Set<RecordedPlay> picksOfTheDaySet = Set.copyOf(picksOfTheDay);
         String currentLeague = null;
         for (RecordedPlay play : plays) {
+            if (picksOfTheDaySet.contains(play)) {
+                continue;
+            }
             if (!play.league().equals(currentLeague)) {
                 report.append("\n").append(play.league()).append("\n");
                 currentLeague = play.league();
@@ -955,7 +961,7 @@ public class ValuePlayScheduler {
 
         String checkedLower = matcher.group(1).toLowerCase(Locale.ROOT);
         List<String> missed = task.assignedGames().stream()
-                .filter(game -> !checkedLower.contains(game.toLowerCase(Locale.ROOT)))
+                .filter(game -> !checkedLower.contains(matchupOnly(game).toLowerCase(Locale.ROOT)))
                 .toList();
         if (!missed.isEmpty()) {
             log.warn("Value-play research for {} did not report checking {} of its {} assigned game(s): {}",
@@ -964,6 +970,20 @@ public class ValuePlayScheduler {
             log.info("Value-play research for {} confirmed checking all {} assigned game(s)",
                     task.label(), task.assignedGames().size());
         }
+    }
+
+    /** Kalshi's own event titles for non-moneyline-shared series carry a ": {category}" suffix —
+     *  confirmed live, e.g. "Golden State vs Memphis: Team Total", "Golden State vs Memphis: Points" —
+     *  that's pure redundant noise within a single task already scoped to one category. The model
+     *  reasonably omits it when summarizing which games it checked, which is NOT a sign of actually
+     *  skipped research; comparing against the full suffixed string was producing a near-100%
+     *  false-positive "missed every game" warning on tasks that had clearly done real research
+     *  (recorded real plays). Strip the suffix so the check tests what actually matters — did the
+     *  response mention the matchup at all — not an exact string match on text the model never saw a
+     *  reason to repeat. */
+    private static String matchupOnly(String gameTitle) {
+        int colon = gameTitle.indexOf(": ");
+        return colon < 0 ? gameTitle : gameTitle.substring(0, colon);
     }
 
     private void notifyUser(JDA jda, String message) {

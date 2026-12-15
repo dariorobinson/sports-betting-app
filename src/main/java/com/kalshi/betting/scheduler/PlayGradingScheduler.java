@@ -123,6 +123,7 @@ public class PlayGradingScheduler {
             if (pending > 0) {
                 sb.append(" — ").append(pending).append(" still pending settlement");
             }
+            sb.append("\n").append(formatTotalProfit(yesterdaysPlays));
             sb.append("\n\n");
             for (PlayOutcome o : yesterdaysPlays) {
                 sb.append(statusEmoji(o.status())).append(" ").append(formatPlayLine(o.play())).append("\n\n");
@@ -138,6 +139,20 @@ public class PlayGradingScheduler {
         }
 
         return sb.toString().strip();
+    }
+
+    /** Straight unit accounting for the day: each GREEN play's confidenceUnits adds, each RED play's
+     *  subtracts, PENDING plays don't count yet (their outcome isn't known). Not an actual-payout P&L
+     *  calculation (that would need the real American odds per play) — this mirrors the plain
+     *  "unit" convention a sizing call like 3u is normally scored against: a win pays back its own
+     *  size in units, a loss costs its own size, regardless of the odds. */
+    private String formatTotalProfit(List<PlayOutcome> yesterdaysPlays) {
+        int profitUnits = yesterdaysPlays.stream()
+                .filter(o -> !PlayOutcome.PENDING.equals(o.status()))
+                .mapToInt(o -> PlayOutcome.GREEN.equals(o.status())
+                        ? o.play().confidenceUnits() : -o.play().confidenceUnits())
+                .sum();
+        return "Total Profit: " + (profitUnits >= 0 ? "+" + profitUnits : String.valueOf(profitUnits)) + "u";
     }
 
     private String statusEmoji(String status) {
