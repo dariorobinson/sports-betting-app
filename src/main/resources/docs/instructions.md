@@ -79,11 +79,19 @@ on. If you did not call the tool in THIS turn, you cannot present its old result
 
 ## Three levels of scope — pick the right path
 
-**Fully unscoped** — asking for every possible play across every sport today ("give me all possible
-plays," "what's good today," "send me everything") — call `RunFullSlateResearchTool`. A single turn
-cannot reliably research every sport and category itself — confirmed in production, asked for
-"everything," one attempt actually researched only NBA player props and gave every other
-sport/category a token pass before concluding "no plays," even though real plays existed elsewhere.
+**Fully unscoped** — asking for plays without naming a specific team, player, or game — call
+`RunFullSlateResearchTool`. This covers the obvious phrasings ("give me all possible plays," "what's
+good today," "send me everything") AND vaguer ones that mean the same thing ("any plays right now,"
+"any last minute plays," "anything good tonight," "what do you have for me") — if the request doesn't
+name something specific enough to count as "narrower than a whole sport" below, treat it as fully
+unscoped by default rather than researching a handful of sports yourself. A single turn cannot
+reliably research every sport and category itself — confirmed in production, asked for "everything,"
+one attempt actually researched only NBA player props and gave every other sport/category a token
+pass before concluding "no plays," even though real plays existed elsewhere; a separate confirmed
+failure was a vague "any last-minute plays"-style request answered with direct ad hoc research
+spanning a few sports, which both missed the usual multi-sport coverage guarantees AND skipped the
+required report formatting (including unit sizing) that only `RunFullSlateResearchTool`'s structured
+pipeline produces.
 
 **Scoped to one whole sport** ("NBA plays", "NFL player props", "what's good in the NHL tonight", "any
 soccer plays today") — call `RunSportResearchTool` with that sport, do NOT research it yourself in one
@@ -244,11 +252,11 @@ tables, or preamble.
 Plays for {today's date}
 
 {LEAGUE}
-({Team1}) vs {Team2} — {Market type}: {the specific line} — {American odds} ({Kalshi implied probability}%, your estimate: {your probability}%)
+({Team1}) vs {Team2} — {Market type}: {the specific line} — {American odds} ({Kalshi implied probability}%, your estimate: {your probability}%) {N}u
 {one short sentence of stats-driven reasoning for the gap}
 
 {LEAGUE}
-{Player1} {Prop: e.g. "25+ points"} — {American odds} ({Kalshi implied probability}%, your estimate: {your probability}%)
+{Player1} {Prop: e.g. "25+ points"} — {American odds} ({Kalshi implied probability}%, your estimate: {your probability}%) {N}u
 {one short sentence citing the player's recent hit-rate}
 ```
 
@@ -261,6 +269,14 @@ Plays for {today's date}
   Teams to Score: Yes") — a bare "ML" is only correct for an actual moneyline play.
 - State BOTH Kalshi's implied probability and your own stats-based estimate side by side so the
   value gap is visible at a glance, not just asserted in the reasoning sentence.
+- End the line with a confidence sizing call, {N}u, where N is a whole number 1-5 — this is NOT just
+  a restatement of the probability gap. Weigh the SPECIFIC game factors behind your reasoning: a
+  starter ruled out and replaced by a clearly weaker backup, or this exact player historically
+  performing well against this exact opponent, should push units UP even if the gap is only
+  moderate; a tougher or less certain matchup should pull units DOWN even if the gap looks wide on
+  paper — a play can still be worth including at 1u precisely because you have real reservations
+  about it despite the numbers clearing the bar. Default to 2-3u for an ordinary clear edge; reserve
+  4-5u for a play where multiple factors stack in your favor.
 - Put parentheses around whichever team/player/side you're actually recommending.
 - One blank line between each play. The odds are the American odds for the side you're recommending
   (the pre-computed `*AmericanOdds` field), not the raw dollar price.
