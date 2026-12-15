@@ -27,12 +27,17 @@ import com.kalshi.betting.orchestrator.tool.RecordPlayTool;
  *                      ({@code PlayGradingService}).
  * @param recommendedSide "yes" or "no" — which side of marketTicker is being recommended; compared
  *                         against that market's settled {@code result} to grade the play.
+ * @param confidenceUnits 1-5 sizing advice shown to the user (e.g. "3u") — the model's own
+ *                         game-factor-driven conviction (see {@link RecordPlayTool#confidenceUnits}),
+ *                         capped in Java by {@link #from} against the measured probability gap so a
+ *                         play can't claim a high unit count on a thin edge, the same
+ *                         prompt-plus-Java-backstop pattern already used for the gap/estimate floor.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RecordedPlay(String league, String displaySubject, String marketType, String line,
                             String americanOdds, int impliedProbabilityPercent, int estimatedProbabilityPercent,
                             String reasoning, String playerName, String eventTicker, String marketTicker,
-                            String recommendedSide) {
+                            String recommendedSide, int confidenceUnits) {
 
     public int gap() {
         return Math.abs(estimatedProbabilityPercent - impliedProbabilityPercent);
@@ -43,16 +48,38 @@ public record RecordedPlay(String league, String displaySubject, String marketTy
     }
 
     /** Builds a line for the required report format: "{subject} — {market}: {line} — {odds} ({implied}%
-     *  implied, your estimate: {estimate}%)" followed by the reasoning sentence. */
+     *  implied, your estimate: {estimate}%) {units}u" followed by the reasoning sentence. */
     public String format() {
-        return "%s — %s: %s — %s (%d%% implied, your estimate: %d%%)\n%s"
+        return "%s — %s: %s — %s (%d%% implied, your estimate: %d%%) %du\n%s"
                 .formatted(displaySubject, marketType, line, americanOdds,
-                        impliedProbabilityPercent, estimatedProbabilityPercent, reasoning);
+                        impliedProbabilityPercent, estimatedProbabilityPercent, confidenceUnits, reasoning);
+    }
+
+    /** The model's self-reported {@link RecordPlayTool#confidenceUnits} can't exceed this, based
+     *  purely on the measured probability gap ({@link #gap()}) — a mechanically-checkable ceiling, not
+     *  a prompt-only rule, same lesson this app has already learned for the gap/estimate floor itself.
+     *  The model can still choose something LOWER than the ceiling (e.g. 1u on a risky matchup despite
+     *  a wide gap) — this only clamps the top end, never raises a play's self-reported value. Every
+     *  play reaching this already has gap() &gt;= 10 (see {@code ValuePlayScheduler.MIN_GAP_PERCENT}),
+     *  so the bands start there. */
+    private static int unitsCeilingForGap(int gap) {
+        if (gap >= 35) {
+            return 5;
+        }
+        if (gap >= 25) {
+            return 4;
+        }
+        if (gap >= 15) {
+            return 3;
+        }
+        return 2;
     }
 
     /** Null-safe construction straight from a tool call's parsed fields; returns null (caller logs
      *  and skips) if any field required to render a play is missing — a non-strict tool schema can't
-     *  guarantee the model actually populated everything. */
+     *  guarantee the model actually populated everything. {@code confidenceUnits} is the one
+     *  exception: missing defaults to the most conservative 1u rather than dropping an otherwise valid
+     *  play over a secondary field. */
     static RecordedPlay from(RecordPlayTool t) {
         if (isBlank(t.league) || isBlank(t.displaySubject) || isBlank(t.marketType) || isBlank(t.line)
                 || isBlank(t.americanOdds) || isBlank(t.reasoning) || isBlank(t.eventTicker)
@@ -61,10 +88,13 @@ public record RecordedPlay(String league, String displaySubject, String marketTy
                 || t.impliedProbabilityPercent == null || t.estimatedProbabilityPercent == null) {
             return null;
         }
+        int gap = Math.abs(t.estimatedProbabilityPercent - t.impliedProbabilityPercent);
+        int requestedUnits = t.confidenceUnits == null ? 1 : t.confidenceUnits;
+        int units = Math.clamp(requestedUnits, 1, unitsCeilingForGap(gap));
         return new RecordedPlay(t.league.trim(), t.displaySubject.trim(), t.marketType.trim(), t.line.trim(),
                 t.americanOdds.trim(), t.impliedProbabilityPercent, t.estimatedProbabilityPercent,
                 t.reasoning.trim(), t.playerName == null ? "" : t.playerName.trim(), t.eventTicker.trim(),
-                t.marketTicker.trim(), t.recommendedSide.trim().toLowerCase(java.util.Locale.ROOT));
+                t.marketTicker.trim(), t.recommendedSide.trim().toLowerCase(java.util.Locale.ROOT), units);
     }
 
     private static boolean isBlank(String s) {

@@ -79,8 +79,20 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   since that's a real per-event fact (whether the event appears in any currently-open multivariate
   collection), not something inferable from market type or asserted by the model — collapses the same
   player showing up more than once across different prop types down to their single most valuable
-  play, and formats the final report — no model call involved in any of that. The combined report is
-  DMed to one pre-authorized
+  play, and formats the final report — no model call involved in any of that. Each play also carries a
+  1-5 unit sizing call (`confidenceUnits` on `RecordPlayTool`) — the model's own game-factor-driven
+  conviction (an injured starter replaced by a clearly weaker backup, or a player with a strong track
+  record against this specific opponent, should size UP; a tougher or less certain matchup should size
+  DOWN even on a wide gap), shown in the report as e.g. "... 3u". Java caps this against the play's own
+  measured probability gap (`RecordedPlay.unitsCeilingForGap`) so a thin edge can't claim a high unit
+  count — the model can still size DOWN below the ceiling for a matchup it has real reservations about,
+  same prompt-plus-Java-backstop pattern already used for the gap/estimate floor itself. The report
+  also leads with a "🔥 Picks of the Day" section — up to 5 of the day's highest-conviction plays
+  (`ValuePlayScheduler.selectPicksOfTheDay`, ranked by `confidenceUnits` then probability gap, floored
+  at 3u so a quiet day surfaces fewer picks rather than padding to 5 regardless of quality) — purely so
+  it's easy to tell which handful to actually put in a parlay out of a report that can otherwise run to
+  dozens of plays; no extra Anthropic call, it just re-ranks data already captured on each play. The
+  combined report is DMed to one pre-authorized
   Discord user. Nothing is ever placed — see [`docs/instructions.md`](src/main/resources/docs/instructions.md)
   for the exact methodology the model follows.
 - Every night at midnight (America/Chicago),

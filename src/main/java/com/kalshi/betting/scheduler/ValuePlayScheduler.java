@@ -318,6 +318,17 @@ public class ValuePlayScheduler {
             recorded, prefer the one where Kalshi's implied probability falls in the 50-70% range — \
             that's still the sweet spot this report wants more of when something has to be chosen.
 
+            Every play also needs a confidenceUnits sizing call (1-5) in RecordPlayTool — this is the \
+            user's sizing advice, not just a restatement of the probability gap. Weigh the SPECIFIC \
+            game factors behind your reasoning, not just the raw numbers: a starter ruled out and \
+            replaced by a clearly weaker backup, or this exact player historically performing well \
+            against this exact opponent, should push units UP even if the gap is only moderate; a \
+            tougher or less certain matchup should pull units DOWN even if the gap looks wide on paper \
+            — a play can be worth including at 1u precisely because you have real reservations about \
+            it despite the numbers clearing the bar. Java enforces a ceiling on this tied to the \
+            measured gap, so don't try to force 5u onto a thin edge — but within whatever your gap \
+            allows, use your own judgment on the specific matchup, not a formula.
+
             Call RecordPlayTool once for EACH play that clears the bar — do not ALSO write the play out \
             as text anywhere; that tool call is the entire deliverable now. Call it zero times if nothing \
             clears the bar for this task — don't explain why in text either, an empty result is a \
@@ -442,6 +453,13 @@ public class ValuePlayScheduler {
      *  {@link #VALUE_METHODOLOGY} for why this band specifically. */
     private static final int PREFERRED_BAND_LOW = 50;
     private static final int PREFERRED_BAND_HIGH = 70;
+
+    /** Floor for a play to be highlighted in the "Picks of the Day" section (see {@link #formatReport}) —
+     *  3u is the documented default for "an ordinary clear edge" ({@code RecordPlayTool#confidenceUnits}),
+     *  so this surfaces only plays with above-baseline conviction, not just whatever happens to rank
+     *  highest on a day where nothing stands out. */
+    private static final int PICKS_OF_THE_DAY_MIN_UNITS = 3;
+    private static final int PICKS_OF_THE_DAY_MAX_COUNT = 5;
 
     /** Runs every given task independently via {@link OrchestratorService#chatOnceForPlays}, checks
      *  each one's GAMES_CHECKED line (see {@link #logGamesCheckedCoverage}), collects every
@@ -592,6 +610,23 @@ public class ValuePlayScheduler {
                 && play.impliedProbabilityPercent() <= PREFERRED_BAND_HIGH;
     }
 
+    /** The user's own stated problem: with this many plays in one report, it's hard to tell which few
+     *  to actually put in a parlay. Surfaces up to {@link #PICKS_OF_THE_DAY_MAX_COUNT} of today's
+     *  highest-conviction plays — ranked by {@code confidenceUnits} (the model's own game-factor-driven
+     *  sizing call, not re-derived here) then {@link RecordedPlay#gap()} as a tiebreaker — restricted to
+     *  {@link #PICKS_OF_THE_DAY_MIN_UNITS}+ so a quiet day with nothing above baseline conviction
+     *  simply surfaces fewer (or none), rather than always forcing 5 picks regardless of quality.
+     *  Plain Java, no extra Anthropic call — reuses a field already captured on every play. */
+    private List<RecordedPlay> selectPicksOfTheDay(List<RecordedPlay> plays) {
+        return plays.stream()
+                .filter(p -> p.confidenceUnits() >= PICKS_OF_THE_DAY_MIN_UNITS)
+                .sorted(java.util.Comparator
+                        .comparingInt(RecordedPlay::confidenceUnits).reversed()
+                        .thenComparing(java.util.Comparator.comparingInt(RecordedPlay::gap).reversed()))
+                .limit(PICKS_OF_THE_DAY_MAX_COUNT)
+                .toList();
+    }
+
     /** Builds the final Discord-facing report straight from structured data — deterministic, so there's
      *  no formatting drift, no narration to leak, and no empty "no plays for X" filler for a category
      *  that recorded nothing (it simply isn't mentioned, which previous free-text reports always did
@@ -601,6 +636,13 @@ public class ValuePlayScheduler {
             return "Today's value plays\n\nNo plays cleared the bar today.\n";
         }
         StringBuilder report = new StringBuilder("Today's value plays\n");
+        List<RecordedPlay> picksOfTheDay = selectPicksOfTheDay(plays);
+        if (!picksOfTheDay.isEmpty()) {
+            report.append("\n🔥 Picks of the Day\n\n");
+            for (RecordedPlay pick : picksOfTheDay) {
+                report.append(pick.format()).append("\n\n");
+            }
+        }
         String currentLeague = null;
         for (RecordedPlay play : plays) {
             if (!play.league().equals(currentLeague)) {

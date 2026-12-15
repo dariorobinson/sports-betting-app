@@ -71,6 +71,19 @@ public class RecordPlayTool implements Supplier<String> {
             + "impliedProbabilityPercent are the NO side's numbers, not the yes side's.")
     public String recommendedSide;
 
+    @JsonPropertyDescription("Your conviction in this specific play, as a whole number of units from "
+            + "1 (lowest conviction) to 5 (highest) — advises how much more the user should size this "
+            + "play relative to another. This is NOT just a restatement of the probability gap — weigh "
+            + "the SPECIFIC game factors behind your reasoning: a bigger/clearer edge plus a favorable "
+            + "structural reason (e.g. a starter is out and replaced by a clearly weaker backup, or "
+            + "this exact player has a strong track record specifically against this exact opponent) "
+            + "deserves more units; a tougher or less certain matchup deserves fewer, even if the raw "
+            + "estimate-vs-implied gap looks similar to a more clear-cut play. Default to something in "
+            + "the 2-3 range for an ordinary clear edge; reserve 4-5 for a play where multiple factors "
+            + "stack in your favor, and 1 for a play you'd still include but have real reservations "
+            + "about.")
+    public Integer confidenceUnits;
+
     @Override
     public String get() {
         return "Recorded.";
