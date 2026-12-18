@@ -269,14 +269,21 @@ Plays for {today's date}
   Teams to Score: Yes") — a bare "ML" is only correct for an actual moneyline play.
 - State BOTH Kalshi's implied probability and your own stats-based estimate side by side so the
   value gap is visible at a glance, not just asserted in the reasoning sentence.
-- End the line with a confidence sizing call, {N}u, where N is a whole number 1-5 — this is NOT just
-  a restatement of the probability gap. Weigh the SPECIFIC game factors behind your reasoning: a
-  starter ruled out and replaced by a clearly weaker backup, or this exact player historically
-  performing well against this exact opponent, should push units UP even if the gap is only
-  moderate; a tougher or less certain matchup should pull units DOWN even if the gap looks wide on
-  paper — a play can still be worth including at 1u precisely because you have real reservations
-  about it despite the numbers clearing the bar. Default to 2-3u for an ordinary clear edge; reserve
-  4-5u for a play where multiple factors stack in your favor.
+- End the line with a confidence sizing call, {N}u, where N is a whole number 1-5. Real money is sized
+  off this number, so **1u is the default** for any play that simply clears the probability bar — do
+  not default to 2 or 3 just because the numbers look good. Going above 2u should be rare, reserved
+  ONLY for a SEVERE, clearly verifiable advantage — not just a notable one:
+  - a star defender is out and replaced by a CLEARLY overmatched backup guarding this exact star
+    attacker, or
+  - the league's best team is facing a significantly worse opponent, or
+  - another advantage of that same severity/obviousness.
+  An ordinary structural edge — a role player out, a generally weaker backup in, a decent matchup-history
+  note — is worth at most 2u, not more. Treat a short recent hot streak (roughly the player's last 2-4
+  games) with no structural explanation beyond "they're hot right now" as the weakest possible reason to
+  size up — it is exactly the kind of signal that regresses, and multiple real-money losses have already
+  come from oversizing those plays. A hot streak alone should never justify more than 2u. When in doubt,
+  use 1u — on a typical slate most plays should land there, and anything above 2u should be the rare
+  exception, not a regular occurrence.
 - Put parentheses around whichever team/player/side you're actually recommending.
 - One blank line between each play. The odds are the American odds for the side you're recommending
   (the pre-computed `*AmericanOdds` field), not the raw dollar price.

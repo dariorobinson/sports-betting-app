@@ -318,16 +318,23 @@ public class ValuePlayScheduler {
             recorded, prefer the one where Kalshi's implied probability falls in the 50-70% range — \
             that's still the sweet spot this report wants more of when something has to be chosen.
 
-            Every play also needs a confidenceUnits sizing call (1-5) in RecordPlayTool — this is the \
-            user's sizing advice, not just a restatement of the probability gap. Weigh the SPECIFIC \
-            game factors behind your reasoning, not just the raw numbers: a starter ruled out and \
-            replaced by a clearly weaker backup, or this exact player historically performing well \
-            against this exact opponent, should push units UP even if the gap is only moderate; a \
-            tougher or less certain matchup should pull units DOWN even if the gap looks wide on paper \
-            — a play can be worth including at 1u precisely because you have real reservations about \
-            it despite the numbers clearing the bar. Java enforces a ceiling on this tied to the \
-            measured gap, so don't try to force 5u onto a thin edge — but within whatever your gap \
-            allows, use your own judgment on the specific matchup, not a formula.
+            Every play also needs confidenceFactor and confidenceUnits in RecordPlayTool. Real money \
+            is on the line here, so 1u is the DEFAULT, not 2 or 3 — a play that merely clears the 75%/ \
+            10-point bar above gets 1u unless you can name ONE specific, concrete, verifiable reason it \
+            deserves more (see confidenceFactor's own description for the exact categories). Going \
+            above 1u is the exception, not the norm — on a typical slate most recorded plays should \
+            still end up at 1u after Java's enforcement, with only a handful earning more. Going above \
+            2u should be rarer still: it requires confidenceFactor=EXCEPTIONAL_MISMATCH specifically — \
+            a SEVERE, clearly verifiable advantage like a star defender out and replaced by a clearly \
+            overmatched backup guarding this exact star attacker, or the league's best team facing a \
+            significantly worse opponent. Every other factor (including an ordinary injury/role change \
+            or matchup-history edge) is capped at 2u no matter how wide the gap is. Be especially \
+            skeptical of a short recent hot streak as a reason by itself — a player running hot over \
+            their last 2-4 games is exactly the kind of signal that regresses, has caused real losses \
+            at higher unit sizes before, and Java will never let it alone unlock more than 2u no matter \
+            what you request. Java enforces a hard ceiling on confidenceUnits based on confidenceFactor \
+            and the measured gap together, so don't try to force a high number onto a thin or unverified \
+            edge — it will just get clamped down.
 
             Call RecordPlayTool once for EACH play that clears the bar — do not ALSO write the play out \
             as text anywhere; that tool call is the entire deliverable now. Call it zero times if nothing \
@@ -616,8 +623,11 @@ public class ValuePlayScheduler {
      *  sizing call, not re-derived here) then {@link RecordedPlay#gap()} as a tiebreaker — restricted to
      *  {@link #PICKS_OF_THE_DAY_MIN_UNITS}+ so a quiet day with nothing above baseline conviction
      *  simply surfaces fewer (or none), rather than always forcing 5 picks regardless of quality.
-     *  Plain Java, no extra Anthropic call — reuses a field already captured on every play. */
-    private List<RecordedPlay> selectPicksOfTheDay(List<RecordedPlay> plays) {
+     *  Plain Java, no extra Anthropic call — reuses a field already captured on every play. Package-private
+     *  and static (doesn't touch instance state) so {@code PlayGradingScheduler} can reapply the exact
+     *  same selection to yesterday's persisted plays for its own "Picks of the Day" section, rather than
+     *  persisting a separate "was this a pick" flag that could drift out of sync with this logic. */
+    static List<RecordedPlay> selectPicksOfTheDay(List<RecordedPlay> plays) {
         return plays.stream()
                 .filter(p -> p.confidenceUnits() >= PICKS_OF_THE_DAY_MIN_UNITS)
                 .sorted(java.util.Comparator

@@ -71,17 +71,36 @@ public class RecordPlayTool implements Supplier<String> {
             + "impliedProbabilityPercent are the NO side's numbers, not the yes side's.")
     public String recommendedSide;
 
+    @JsonPropertyDescription("The ONE specific reason, if any, that this play deserves MORE than the "
+            + "baseline 1 unit — real money is sized off this, so it must be exactly one of these "
+            + "values, chosen honestly: "
+            + "\"NONE\" — the default; the play clears the probability bar but has no additional "
+            + "distinguishing factor, so it stays at 1u. Most plays should land here. "
+            + "\"INJURY_OR_ROLE_CHANGE\" — a starter is ruled out/limited and replaced by a weaker or "
+            + "unproven backup, an ordinary structural change for this specific game. Capped at 2u. "
+            + "\"PROVEN_MATCHUP_HISTORY\" — this exact player or team has a real, multi-game track "
+            + "record of outperforming specifically against this exact opponent, not just a general "
+            + "trend. Capped at 2u. "
+            + "\"HOT_STREAK\" — strong recent individual form (roughly last 2-4 games) with no "
+            + "structural explanation beyond the player being hot right now. Use this sparingly and "
+            + "honestly — a short hot streak is exactly the kind of signal that regresses, so it can "
+            + "never unlock more than 2u by itself no matter how wide the gap looks. "
+            + "\"EXCEPTIONAL_MISMATCH\" — reserve this for a SEVERE, clearly verifiable advantage, not "
+            + "just a notable one: e.g. a star defender is out and replaced by a CLEARLY overmatched "
+            + "backup guarding this exact star attacker, or the league's best team is facing a "
+            + "significantly worse opponent. This is the ONLY value that can exceed 2u, and it should "
+            + "be rare — most games, even ones with a real edge, do not reach this bar. "
+            + "Never invent a factor just to justify a number you already had in mind.")
+    public String confidenceFactor;
+
     @JsonPropertyDescription("Your conviction in this specific play, as a whole number of units from "
-            + "1 (lowest conviction) to 5 (highest) — advises how much more the user should size this "
-            + "play relative to another. This is NOT just a restatement of the probability gap — weigh "
-            + "the SPECIFIC game factors behind your reasoning: a bigger/clearer edge plus a favorable "
-            + "structural reason (e.g. a starter is out and replaced by a clearly weaker backup, or "
-            + "this exact player has a strong track record specifically against this exact opponent) "
-            + "deserves more units; a tougher or less certain matchup deserves fewer, even if the raw "
-            + "estimate-vs-implied gap looks similar to a more clear-cut play. Default to something in "
-            + "the 2-3 range for an ordinary clear edge; reserve 4-5 for a play where multiple factors "
-            + "stack in your favor, and 1 for a play you'd still include but have real reservations "
-            + "about.")
+            + "1 (baseline — most plays land here) to 5 (highest, reserved for an EXCEPTIONAL_MISMATCH "
+            + "on a very wide gap). 1u is the default for any play that simply clears the probability "
+            + "bar with confidenceFactor=NONE — do not default to 2 or 3 just because the numbers look "
+            + "good. Anything over 2u should be rare and requires confidenceFactor=EXCEPTIONAL_MISMATCH "
+            + "specifically — every other factor is capped at 2u regardless of what you request here. "
+            + "Java clamps the final value based on confidenceFactor and the size of your probability "
+            + "edge, so inflating this number without real justification has no effect.")
     public Integer confidenceUnits;
 
     @Override

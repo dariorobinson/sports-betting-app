@@ -17,6 +17,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Runs at midnight, after {@code ValuePlayScheduler}'s 7:30am report has had all day for its games
@@ -125,7 +128,23 @@ public class PlayGradingScheduler {
             }
             sb.append("\n").append(formatTotalProfit(yesterdaysPlays));
             sb.append("\n\n");
+
+            Map<RecordedPlay, PlayOutcome> outcomeByPlay = yesterdaysPlays.stream()
+                    .collect(Collectors.toMap(PlayOutcome::play, o -> o, (a, b) -> a));
+            List<RecordedPlay> picksOfTheDay = ValuePlayScheduler.selectPicksOfTheDay(
+                    yesterdaysPlays.stream().map(PlayOutcome::play).toList());
+            if (!picksOfTheDay.isEmpty()) {
+                sb.append("🔥 Picks of the Day\n\n");
+                for (RecordedPlay pick : picksOfTheDay) {
+                    PlayOutcome o = outcomeByPlay.get(pick);
+                    sb.append(statusEmoji(o.status())).append(" ").append(formatPlayLine(pick)).append("\n\n");
+                }
+            }
+            Set<RecordedPlay> picksOfTheDaySet = Set.copyOf(picksOfTheDay);
             for (PlayOutcome o : yesterdaysPlays) {
+                if (picksOfTheDaySet.contains(o.play())) {
+                    continue;
+                }
                 sb.append(statusEmoji(o.status())).append(" ").append(formatPlayLine(o.play())).append("\n\n");
             }
         }

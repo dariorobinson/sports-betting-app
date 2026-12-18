@@ -80,13 +80,20 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   collection), not something inferable from market type or asserted by the model — collapses the same
   player showing up more than once across different prop types down to their single most valuable
   play, and formats the final report — no model call involved in any of that. Each play also carries a
-  1-5 unit sizing call (`confidenceUnits` on `RecordPlayTool`) — the model's own game-factor-driven
-  conviction (an injured starter replaced by a clearly weaker backup, or a player with a strong track
-  record against this specific opponent, should size UP; a tougher or less certain matchup should size
-  DOWN even on a wide gap), shown in the report as e.g. "... 3u". Java caps this against the play's own
-  measured probability gap (`RecordedPlay.unitsCeilingForGap`) so a thin edge can't claim a high unit
-  count — the model can still size DOWN below the ceiling for a matchup it has real reservations about,
-  same prompt-plus-Java-backstop pattern already used for the gap/estimate floor itself. The report
+  1-5 unit sizing call (`confidenceUnits` on `RecordPlayTool`), but since real money is sized off this
+  number, **1u is the default**, and anything over 2u should be rare — a play only sizes above 1u if
+  the model also names a specific `confidenceFactor`: `INJURY_OR_ROLE_CHANGE` and
+  `PROVEN_MATCHUP_HISTORY` are ordinary single structural reasons and are capped at 2u regardless of
+  the gap; `HOT_STREAK` (a player's last 2-4 games with no structural explanation) is likewise
+  hard-capped at 2u, since a short hot streak is exactly the kind of signal that regresses and
+  previously caused real-money losses at higher unit sizes; only `EXCEPTIONAL_MISMATCH` — a SEVERE,
+  clearly verifiable advantage, e.g. a star defender out and replaced by a clearly overmatched backup
+  guarding this exact star attacker, or the league's best team facing a significantly worse opponent —
+  can reach the gap-based ceiling above 2u; `NONE` (the default) or a missing/unrecognized factor fails
+  closed to 1u regardless of the model's requested value or the measured gap. Java enforces all of this
+  (`RecordedPlay.unitsCeilingForFactor` / `unitsCeilingForGap`) — the model can still size DOWN for a
+  matchup it has real reservations about, same prompt-plus-Java-backstop pattern already used for the
+  gap/estimate floor itself. The report
   also leads with a "🔥 Picks of the Day" section — up to 5 of the day's highest-conviction plays
   (`ValuePlayScheduler.selectPicksOfTheDay`, ranked by `confidenceUnits` then probability gap, floored
   at 3u so a quiet day surfaces fewer picks rather than padding to 5 regardless of quality) — purely so
@@ -98,7 +105,12 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
 - Every night at midnight (America/Chicago),
   [`PlayGradingScheduler`](src/main/java/com/kalshi/betting/scheduler/PlayGradingScheduler.java) grades
   the plays the 7:30am report recommended that day and DMs a green/red record of how they actually
-  did — e.g. "Yesterday's Plays: 6-2 (75%)" followed by each play marked ✅/❌. Each 7:30am run persists
+  did — e.g. "Yesterday's Plays: 6-2 (75%)" plus a straight unit-accounting "Total Profit: +6u" line
+  (each GREEN play's `confidenceUnits` adds, each RED play's subtracts, PENDING doesn't count yet),
+  then its own "🔥 Picks of the Day" section (reapplying `ValuePlayScheduler.selectPicksOfTheDay` to
+  that day's persisted plays, so it's always consistent with whatever the 7:30am report highlighted)
+  with each pick's own ✅/❌/⏳ outcome, followed by the rest of the day's plays each marked the same
+  way — a pick is never shown twice. Each 7:30am run persists
   its final play list via [`PlayRecordStore`](src/main/java/com/kalshi/betting/service/PlayRecordStore.java)
   (a flat JSON file under `./data/` by default — no database), and the grading job checks each
   recommended market's real settlement result straight from Kalshi

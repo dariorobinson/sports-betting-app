@@ -27,11 +27,12 @@ import com.kalshi.betting.orchestrator.tool.RecordPlayTool;
  *                      ({@code PlayGradingService}).
  * @param recommendedSide "yes" or "no" — which side of marketTicker is being recommended; compared
  *                         against that market's settled {@code result} to grade the play.
- * @param confidenceUnits 1-5 sizing advice shown to the user (e.g. "3u") — the model's own
- *                         game-factor-driven conviction (see {@link RecordPlayTool#confidenceUnits}),
- *                         capped in Java by {@link #from} against the measured probability gap so a
- *                         play can't claim a high unit count on a thin edge, the same
- *                         prompt-plus-Java-backstop pattern already used for the gap/estimate floor.
+ * @param confidenceUnits 1-5 sizing advice shown to the user (e.g. "3u") — 1u is the floor every play
+ *                         gets by default; the model's self-reported {@link RecordPlayTool#confidenceFactor}
+ *                         and {@link RecordPlayTool#confidenceUnits} are capped in Java by {@link #from}
+ *                         (see {@code unitsCeilingForFactor}) so a play can't claim a high unit count
+ *                         without naming a real reason, the same prompt-plus-Java-backstop pattern
+ *                         already used for the gap/estimate floor.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RecordedPlay(String league, String displaySubject, String marketType, String line,
@@ -55,13 +56,32 @@ public record RecordedPlay(String league, String displaySubject, String marketTy
                         impliedProbabilityPercent, estimatedProbabilityPercent, confidenceUnits, reasoning);
     }
 
-    /** The model's self-reported {@link RecordPlayTool#confidenceUnits} can't exceed this, based
-     *  purely on the measured probability gap ({@link #gap()}) — a mechanically-checkable ceiling, not
-     *  a prompt-only rule, same lesson this app has already learned for the gap/estimate floor itself.
-     *  The model can still choose something LOWER than the ceiling (e.g. 1u on a risky matchup despite
-     *  a wide gap) — this only clamps the top end, never raises a play's self-reported value. Every
-     *  play reaching this already has gap() &gt;= 10 (see {@code ValuePlayScheduler.MIN_GAP_PERCENT}),
-     *  so the bands start there. */
+    /** How high confidenceUnits is allowed to go, based purely on the model's self-reported
+     *  {@link RecordPlayTool#confidenceFactor} — a mechanically-checkable ceiling, not a prompt-only
+     *  rule, same lesson this app has already learned for the gap/estimate floor itself. 1u is the
+     *  floor every play gets regardless of factor. Anything over 2u should be rare: {@code HOT_STREAK},
+     *  {@code INJURY_OR_ROLE_CHANGE}, and {@code PROVEN_MATCHUP_HISTORY} are each an ordinary single
+     *  structural reason and are capped at 2 — a short run of good individual form in particular is
+     *  exactly the kind of signal that regresses, and real-money losses on hot-streak-driven higher-unit
+     *  plays are why that cap exists. Only {@code EXCEPTIONAL_MISMATCH} (a severe, clearly verifiable
+     *  advantage — e.g. a star defender out and replaced by a clearly overmatched backup guarding this
+     *  exact star attacker, or the league's best team facing a significantly weaker opponent) is allowed
+     *  up to {@link #unitsCeilingForGap}. An unrecognized or missing factor (including the default
+     *  {@code "NONE"}) fails closed to 1, the same way a missing required field elsewhere in this
+     *  pipeline fails closed rather than silently granting the model's own preferred value. */
+    private static int unitsCeilingForFactor(String confidenceFactor, int gap) {
+        String factor = confidenceFactor == null ? "" : confidenceFactor.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (factor) {
+            case "HOT_STREAK", "INJURY_OR_ROLE_CHANGE", "PROVEN_MATCHUP_HISTORY" -> 2;
+            case "EXCEPTIONAL_MISMATCH" -> unitsCeilingForGap(gap);
+            default -> 1;
+        };
+    }
+
+    /** The absolute ceiling confidenceUnits can reach once a factor has unlocked more than the 1u
+     *  floor, based purely on the measured probability gap ({@link #gap()}) — every play reaching this
+     *  already has gap() &gt;= 10 (see {@code ValuePlayScheduler.MIN_GAP_PERCENT}), so the bands start
+     *  there. */
     private static int unitsCeilingForGap(int gap) {
         if (gap >= 35) {
             return 5;
@@ -90,7 +110,7 @@ public record RecordedPlay(String league, String displaySubject, String marketTy
         }
         int gap = Math.abs(t.estimatedProbabilityPercent - t.impliedProbabilityPercent);
         int requestedUnits = t.confidenceUnits == null ? 1 : t.confidenceUnits;
-        int units = Math.clamp(requestedUnits, 1, unitsCeilingForGap(gap));
+        int units = Math.clamp(requestedUnits, 1, unitsCeilingForFactor(t.confidenceFactor, gap));
         return new RecordedPlay(t.league.trim(), t.displaySubject.trim(), t.marketType.trim(), t.line.trim(),
                 t.americanOdds.trim(), t.impliedProbabilityPercent, t.estimatedProbabilityPercent,
                 t.reasoning.trim(), t.playerName == null ? "" : t.playerName.trim(), t.eventTicker.trim(),
