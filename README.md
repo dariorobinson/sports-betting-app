@@ -98,8 +98,15 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   (`ValuePlayScheduler.selectPicksOfTheDay`, ranked by `confidenceUnits` then probability gap, floored
   at 3u so a quiet day surfaces fewer picks rather than padding to 5 regardless of quality) — purely so
   it's easy to tell which handful to actually put in a parlay out of a report that can otherwise run to
-  dozens of plays; no extra Anthropic call, it just re-ranks data already captured on each play. The
-  combined report is DMed to one pre-authorized
+  dozens of plays; no extra Anthropic call, it just re-ranks data already captured on each play. It also
+  closes with a "🎲 Suggested Parlays (random)" section — up to 3 random 3-4 leg parlays
+  (`ValuePlayScheduler.buildRandomParlays`), deliberately NOT ranked or curated by conviction, since this
+  exists purely to take the decision-paralysis out of picking which plays to combine; two legs from the
+  same event never land in the same parlay (too correlated to be a meaningful parlay), and no leg is
+  reused across the different suggested parlays, so the count quietly drops below 3 on a day without
+  enough distinct-event legs rather than padding with a thin or duplicate parlay — this is a suggestion
+  of which plays to combine, not a guarantee Kalshi's own combo order flow will accept that exact
+  cross-event leg set as a single order. The combined report is DMed to one pre-authorized
   Discord user. Nothing is ever placed — see [`docs/instructions.md`](src/main/resources/docs/instructions.md)
   for the exact methodology the model follows.
 - Every night at midnight (America/Chicago),

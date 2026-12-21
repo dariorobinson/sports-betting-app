@@ -22,12 +22,15 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -462,11 +465,21 @@ public class ValuePlayScheduler {
     private static final int PREFERRED_BAND_HIGH = 70;
 
     /** Floor for a play to be highlighted in the "Picks of the Day" section (see {@link #formatReport}) —
-     *  3u is the documented default for "an ordinary clear edge" ({@code RecordPlayTool#confidenceUnits}),
-     *  so this surfaces only plays with above-baseline conviction, not just whatever happens to rank
-     *  highest on a day where nothing stands out. */
+     *  above 2u is meant to be rare ({@code RecordPlayTool#confidenceFactor}: only an EXCEPTIONAL_MISMATCH
+     *  reaches this), so this surfaces only plays with a genuinely above-baseline, verified edge, not
+     *  just whatever happens to rank highest on a day where nothing stands out. */
     private static final int PICKS_OF_THE_DAY_MIN_UNITS = 3;
     private static final int PICKS_OF_THE_DAY_MAX_COUNT = 5;
+
+    /** How many random parlay suggestions to build per report (see {@link #buildRandomParlays}) — each
+     *  parlay draws legs from the same already combo-eligible, floor-filtered play pool everything else
+     *  in the report comes from, with no leg reused across different suggested parlays so the user gets
+     *  genuinely distinct options rather than the same plays reshuffled. Fewer than this many are shown
+     *  on a day without enough distinct-event legs to fill them all — never padded with a duplicate or a
+     *  thin/partial parlay. */
+    private static final int PARLAY_COUNT = 3;
+    private static final int PARLAY_MIN_LEGS = 3;
+    private static final int PARLAY_MAX_LEGS = 4;
 
     /** Runs every given task independently via {@link OrchestratorService#chatOnceForPlays}, checks
      *  each one's GAMES_CHECKED line (see {@link #logGamesCheckedCoverage}), collects every
@@ -637,12 +650,57 @@ public class ValuePlayScheduler {
                 .toList();
     }
 
+    /** Randomly groups today's plays into up to {@link #PARLAY_COUNT} suggested parlays of
+     *  {@link #PARLAY_MIN_LEGS}-{@link #PARLAY_MAX_LEGS} legs each — the user's own stated problem is
+     *  decision paralysis over which plays to combine themselves, so this is deliberately NOT ranked or
+     *  curated by conviction/gap/units the way "Picks of the Day" is; it's just a random cut through the
+     *  same already combo-eligible, floor-filtered pool everything else in the report draws from. Two
+     *  legs from the same event never land in the same parlay (highly correlated outcomes from one game
+     *  don't make for a meaningfully diversified parlay), and no leg is reused across different suggested
+     *  parlays, so stops producing further parlays once there aren't enough distinct-event legs left for
+     *  a full one — never pads with a duplicate or a thin partial parlay. This is a suggestion of which
+     *  plays to combine, not a guarantee Kalshi's own combo order flow will accept this exact cross-event
+     *  leg set as one order; the user still places (or doesn't place) anything themselves. */
+    private List<List<RecordedPlay>> buildRandomParlays(List<RecordedPlay> plays, Random random) {
+        List<RecordedPlay> pool = new ArrayList<>(plays);
+        Collections.shuffle(pool, random);
+        List<List<RecordedPlay>> parlays = new ArrayList<>();
+        for (int i = 0; i < PARLAY_COUNT && !pool.isEmpty(); i++) {
+            int legCount = PARLAY_MIN_LEGS + random.nextInt(PARLAY_MAX_LEGS - PARLAY_MIN_LEGS + 1);
+            List<RecordedPlay> parlay = new ArrayList<>();
+            Set<String> usedEvents = new HashSet<>();
+            Iterator<RecordedPlay> it = pool.iterator();
+            while (it.hasNext() && parlay.size() < legCount) {
+                RecordedPlay candidate = it.next();
+                if (usedEvents.add(candidate.eventTicker())) {
+                    parlay.add(candidate);
+                    it.remove();
+                }
+            }
+            if (parlay.size() < PARLAY_MIN_LEGS) {
+                break;
+            }
+            parlays.add(parlay);
+        }
+        return parlays;
+    }
+
+    /** Compact single-line rendering for a parlay leg — subject/market/line only, no odds/probabilities/
+     *  reasoning/units, since all of that is already shown in full further up the same report wherever
+     *  this exact play appears; this section is just "here's a combination," not a second copy of the
+     *  research. */
+    private static String formatParlayLeg(RecordedPlay play) {
+        return "%s — %s: %s".formatted(play.displaySubject(), play.marketType(), play.line());
+    }
+
     /** Builds the final Discord-facing report straight from structured data — deterministic, so there's
      *  no formatting drift, no narration to leak, and no empty "no plays for X" filler for a category
      *  that recorded nothing (it simply isn't mentioned, which previous free-text reports always did
      *  with several paragraphs of boilerplate per report). A play featured in "Picks of the Day" is NOT
      *  also repeated in its league's section below — it was confusing to see the exact same play twice
-     *  in one report, once highlighted and once again further down. */
+     *  in one report, once highlighted and once again further down. The "Suggested Parlays" section at
+     *  the end draws from the same full play list regardless of "Picks of the Day" membership — those
+     *  are two independent, unrelated groupings over the same plays. */
     private String formatReport(List<RecordedPlay> plays) {
         if (plays.isEmpty()) {
             return "Today's value plays\n\nNo plays cleared the bar today.\n";
@@ -666,6 +724,19 @@ public class ValuePlayScheduler {
                 currentLeague = play.league();
             }
             report.append(play.format()).append("\n\n");
+        }
+
+        List<List<RecordedPlay>> parlays = buildRandomParlays(plays, new Random());
+        if (!parlays.isEmpty()) {
+            report.append("\n🎲 Suggested Parlays (random)\n\n");
+            for (int i = 0; i < parlays.size(); i++) {
+                List<RecordedPlay> parlay = parlays.get(i);
+                report.append("Parlay ").append(i + 1).append(" (").append(parlay.size()).append("-leg):\n");
+                for (RecordedPlay leg : parlay) {
+                    report.append("- ").append(formatParlayLeg(leg)).append("\n");
+                }
+                report.append("\n");
+            }
         }
         return report.toString();
     }
