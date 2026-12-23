@@ -310,12 +310,18 @@ public class ValuePlayScheduler {
             structured ESPN tools don't cover — prefer the structured tools first since their numbers are \
             exact.
 
-            A play only clears the bar if BOTH are true: your own estimated probability is 75% or \
-            higher, AND your estimate beats Kalshi's implied probability by at least 10 percentage \
-            points. Kalshi's implied probability itself is never a filter on its own — a 20% implied \
-            play with an 85% estimate clears the bar just as much as a 60% implied one with a 90% \
-            estimate does. Don't bother recording a play that doesn't meet BOTH thresholds — it'll \
-            just be dropped.
+            A play only clears the bar if ALL of these are true: your own estimated probability is 75% \
+            or higher, your estimate beats Kalshi's implied probability by at least 10 percentage \
+            points, AND the American odds on the recommended side are no steeper than -200 (i.e. \
+            risking at most 200 to win 100 — any positive odds always satisfy this, it only rules out \
+            heavy favorites priced beyond -200). This odds cap is a real-money risk-management rule the \
+            user asked for directly: even a play you're highly confident in isn't worth it if being \
+            wrong about it costs several times more than a typical win pays. Kalshi's implied \
+            probability itself is never a filter on its own — a 20% implied play with an 85% estimate \
+            clears the bar just as much as a 60% implied one with a 90% estimate does, AS LONG AS its \
+            odds still respect the -200 cap. Don't bother recording a play that doesn't meet ALL of \
+            these thresholds — it'll just be dropped. Fewer plays clearing the bar because of this cap \
+            is expected and fine — quality and risk control matter more than volume here.
 
             Among plays that do clear the bar, when the same player has more than one that could be \
             recorded, prefer the one where Kalshi's implied probability falls in the 50-70% range — \
@@ -458,6 +464,16 @@ public class ValuePlayScheduler {
      *  clears {@link #MIN_ESTIMATED_PROBABILITY_PERCENT} but isn't a real pricing gap, so it still
      *  doesn't count as "value." */
     private static final int MIN_GAP_PERCENT = 10;
+    /** A play's American odds on the recommended side can never be steeper (more negative) than this —
+     *  enforced here in plain Java (see {@link #dedupeFilterSort}), the same backstop pattern as
+     *  {@link #MIN_ESTIMATED_PROBABILITY_PERCENT}/{@link #MIN_GAP_PERCENT}. This is a real-money risk
+     *  cap the user asked for directly: -200 means risking 200 to win 100 at most, so a loss never costs
+     *  more than double a win pays — even a play the model is highly confident in isn't worth recording
+     *  if being wrong about it would cost 3-5x more plays' worth of profit to recover from. Positive
+     *  odds (underdogs) always pass this check trivially; this only restricts heavy favorites. Reducing
+     *  the volume of plays that clear this bar is an accepted, intentional tradeoff — quality/risk
+     *  control over quantity. */
+    private static final int MAX_NEGATIVE_AMERICAN_ODDS = -200;
     /** A play's implied probability in this range is preferred over anything outside it when the same
      *  player has more than one recorded play (see {@link #dedupeFilterSort}) — see
      *  {@link #VALUE_METHODOLOGY} for why this band specifically. */
@@ -583,7 +599,8 @@ public class ValuePlayScheduler {
     private List<RecordedPlay> dedupeFilterSort(List<RecordedPlay> plays) {
         List<RecordedPlay> aboveFloor = plays.stream()
                 .filter(p -> p.estimatedProbabilityPercent() >= MIN_ESTIMATED_PROBABILITY_PERCENT
-                        && p.gap() >= MIN_GAP_PERCENT)
+                        && p.gap() >= MIN_GAP_PERCENT
+                        && withinOddsCap(p))
                 .toList();
 
         Map<String, RecordedPlay> bestByPlayer = new LinkedHashMap<>();
@@ -614,6 +631,18 @@ public class ValuePlayScheduler {
                 .comparingInt((RecordedPlay p) -> leagueOrder.indexOf(p.league()))
                 .thenComparingInt(p -> inPreferredBand(p) ? 0 : 1));
         return result;
+    }
+
+    /** True if {@code play}'s American odds are no steeper than {@link #MAX_NEGATIVE_AMERICAN_ODDS} —
+     *  fails closed (excludes the play) if the odds string can't be parsed, same fail-closed precedent
+     *  as every other real-money gate in this app (combo eligibility, grading). */
+    private static boolean withinOddsCap(RecordedPlay play) {
+        try {
+            return Integer.parseInt(play.americanOdds()) >= MAX_NEGATIVE_AMERICAN_ODDS;
+        } catch (NumberFormatException e) {
+            log.warn("Dropping play with unparseable American odds \"{}\" for {}", play.americanOdds(), play.displaySubject());
+            return false;
+        }
     }
 
     private boolean isMoreValuable(RecordedPlay candidate, RecordedPlay current) {

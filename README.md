@@ -74,7 +74,11 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   itself drops anything where the model's own estimated probability is below 75%, or where that
   estimate beats Kalshi's implied probability by less than 10 percentage points (Kalshi's implied
   price itself is never used as a filter — only the model's confidence and its edge over the market
-  are), drops anything whose event isn't currently combo-eligible on Kalshi — checked live per event via
+  are), drops anything whose American odds on the recommended side are steeper than -200 (a real-money
+  risk cap: risk at most 200 to win 100, so a single wrong play never costs several times what a typical
+  win pays back — positive odds always pass this trivially, it only rules out heavy favorites; fewer
+  plays clearing the bar because of this is intentional, favoring quality/risk control over volume),
+  drops anything whose event isn't currently combo-eligible on Kalshi — checked live per event via
   [`SportsCatalogService.isComboEligible`](src/main/java/com/kalshi/betting/service/SportsCatalogService.java),
   since that's a real per-event fact (whether the event appears in any currently-open multivariate
   collection), not something inferable from market type or asserted by the model — collapses the same

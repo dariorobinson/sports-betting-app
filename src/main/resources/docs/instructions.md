@@ -58,7 +58,13 @@ For every candidate play:
    implied band — that's the sweet spot this report wants more of; treat 30-50% as lower priority,
    still includable if nothing better covers that player/game but not a reason to skip looking harder
    for a 50-70% opportunity.
-7. **Only recommend ONE play per player, across every market/prop type, not just within one market.**
+7. **Only recommend a play whose American odds on the recommended side are no steeper than -200** (i.e.
+   risking at most 200 to win 100 — any positive odds always satisfy this; it only rules out heavy
+   favorites). This is a real-money risk-management rule: even a play you're highly confident in isn't
+   worth it if being wrong about it costs several times more than a typical win pays back. Drop a play
+   that fails this check entirely — don't mention it, don't soften it, no matter how large the stats
+   gap looked. Fewer plays clearing the bar because of this is expected and fine.
+8. **Only recommend ONE play per player, across every market/prop type, not just within one market.**
    If the same player would otherwise clear the bar on more than one prop (e.g. both a points prop and
    a rebounds prop), pick their single most valuable one — the larger gap between your estimate and
    Kalshi's implied probability — and don't mention the other. This does not apply to teams: the same
