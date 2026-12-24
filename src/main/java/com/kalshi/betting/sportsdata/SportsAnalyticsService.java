@@ -257,6 +257,13 @@ public class SportsAnalyticsService {
     private PlayerRecentStats buildPlayerRecentStats(String sport, String league, EspnAthlete athlete, int lastN) {
         EspnAthleteGameLogResponse log = espnWebApiClient.getAthleteGameLog(sport, league, athlete.id());
         List<String> labels = log.labels() == null ? List.of() : log.labels();
+        // Prefer `names` (ESPN's globally-unique machine field name per column) over `labels` (plain
+        // abbreviations, NOT guaranteed unique — see EspnAthleteGameLogResponse's javadoc) as the stat
+        // map's keys, so e.g. an NFL QB's passing TD and rushing TD never collide into one overwritten
+        // "TD" entry. Falls back to `labels` only if `names` is missing or a different length than
+        // `labels` (an ESPN response shape this app hasn't seen, not something to trust blindly).
+        List<String> statKeys = (log.names() != null && log.names().size() == labels.size())
+                ? log.names() : labels;
         Map<String, EspnAthleteGameLogResponse.GameMeta> eventsById =
                 log.events() == null ? Map.of() : log.events();
 
@@ -266,7 +273,7 @@ public class SportsAnalyticsService {
                         : st.categories().stream())
                 .flatMap(cat -> cat.events() == null ? List.<EspnAthleteGameLogResponse.GameStatLine>of().stream()
                         : cat.events().stream())
-                .map(line -> toPlayerGame(line, labels, eventsById))
+                .map(line -> toPlayerGame(line, statKeys, eventsById))
                 .filter(Optional::isPresent)
                 .map(Optional::get)
                 .sorted(Comparator.comparing(PlayerRecentStats.Game::date).reversed())
@@ -299,15 +306,15 @@ public class SportsAnalyticsService {
     }
 
     private static Optional<PlayerRecentStats.Game> toPlayerGame(
-            EspnAthleteGameLogResponse.GameStatLine line, List<String> labels,
+            EspnAthleteGameLogResponse.GameStatLine line, List<String> statKeys,
             Map<String, EspnAthleteGameLogResponse.GameMeta> eventsById) {
         EspnAthleteGameLogResponse.GameMeta meta = eventsById.get(line.eventId());
         if (meta == null || line.stats() == null) {
             return Optional.empty();
         }
         Map<String, String> stats = new LinkedHashMap<>();
-        for (int i = 0; i < labels.size() && i < line.stats().size(); i++) {
-            stats.put(labels.get(i), line.stats().get(i));
+        for (int i = 0; i < statKeys.size() && i < line.stats().size(); i++) {
+            stats.put(statKeys.get(i), line.stats().get(i));
         }
         String opponent = meta.opponent() == null ? "?" : meta.opponent().displayName();
         return Optional.of(new PlayerRecentStats.Game(meta.gameDate(), opponent, meta.gameResult(), stats));

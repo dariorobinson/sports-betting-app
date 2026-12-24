@@ -11,10 +11,21 @@ import java.util.Map;
  * {@link SeasonTypeCategory#events()} lines up positionally with {@code labels}, NOT by name, so a
  * caller must zip them together rather than assume a fixed stat order (ESPN's hidden API gives no
  * guarantee the column order is stable across sports or over time).
+ * <p>
+ * {@code labels} is NOT guaranteed unique: for a player whose box score spans more than one ESPN stat
+ * category (confirmed live, e.g. an NFL QB's "passing" + "rushing" categories, or an RB's "rushing" +
+ * "receiving"), the abbreviations repeat across categories — a QB's flat labels list literally contains
+ * {@code "TD"} twice (passing TD at one index, rushing TD at another) and {@code "YDS"} twice likewise.
+ * {@code names} carries the SAME positional ordering as {@code labels} but with ESPN's globally-unique
+ * machine field name per column instead (e.g. {@code "passingTouchdowns"} vs {@code "rushingTouchdowns"}),
+ * confirmed to have no duplicates where {@code labels} does — use {@code names} to key a stat map, never
+ * {@code labels}, or two different stats silently collapse into one (the later one silently overwrites
+ * the earlier one), corrupting exactly the stat being asked about without ever throwing an error.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EspnAthleteGameLogResponse(
         List<String> labels,
+        List<String> names,
         Map<String, GameMeta> events,
         List<SeasonType> seasonTypes
 ) {
