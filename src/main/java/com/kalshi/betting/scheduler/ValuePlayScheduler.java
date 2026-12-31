@@ -312,14 +312,14 @@ public class ValuePlayScheduler {
 
             A play only clears the bar if ALL of these are true: your own estimated probability is 75% \
             or higher, your estimate beats Kalshi's implied probability by at least 10 percentage \
-            points, AND the American odds on the recommended side are no steeper than -200 (i.e. \
-            risking at most 200 to win 100 — any positive odds always satisfy this, it only rules out \
-            heavy favorites priced beyond -200). This odds cap is a real-money risk-management rule the \
+            points, AND the American odds on the recommended side are no steeper than -130 (i.e. \
+            risking at most 130 to win 100 — any positive odds always satisfy this, it only rules out \
+            heavy favorites priced beyond -130). This odds cap is a real-money risk-management rule the \
             user asked for directly: even a play you're highly confident in isn't worth it if being \
             wrong about it costs several times more than a typical win pays. Kalshi's implied \
             probability itself is never a filter on its own — a 20% implied play with an 85% estimate \
             clears the bar just as much as a 60% implied one with a 90% estimate does, AS LONG AS its \
-            odds still respect the -200 cap. Don't bother recording a play that doesn't meet ALL of \
+            odds still respect the -130 cap. Don't bother recording a play that doesn't meet ALL of \
             these thresholds — it'll just be dropped. Fewer plays clearing the bar because of this cap \
             is expected and fine — quality and risk control matter more than volume here.
 
@@ -467,13 +467,14 @@ public class ValuePlayScheduler {
     /** A play's American odds on the recommended side can never be steeper (more negative) than this —
      *  enforced here in plain Java (see {@link #dedupeFilterSort}), the same backstop pattern as
      *  {@link #MIN_ESTIMATED_PROBABILITY_PERCENT}/{@link #MIN_GAP_PERCENT}. This is a real-money risk
-     *  cap the user asked for directly: -200 means risking 200 to win 100 at most, so a loss never costs
-     *  more than double a win pays — even a play the model is highly confident in isn't worth recording
-     *  if being wrong about it would cost 3-5x more plays' worth of profit to recover from. Positive
+     *  cap the user asked for directly: -130 means risking 130 to win 100 at most, so a loss never costs
+     *  much more than a win pays — even a play the model is highly confident in isn't worth recording
+     *  if being wrong about it would cost several more plays' worth of profit to recover from. Positive
      *  odds (underdogs) always pass this check trivially; this only restricts heavy favorites. Reducing
      *  the volume of plays that clear this bar is an accepted, intentional tradeoff — quality/risk
-     *  control over quantity. */
-    private static final int MAX_NEGATIVE_AMERICAN_ODDS = -200;
+     *  control over quantity. Tightened from an initial -200 once the user wanted still fewer, safer
+     *  favorites let through. */
+    private static final int MAX_NEGATIVE_AMERICAN_ODDS = -130;
     /** A play's implied probability in this range is preferred over anything outside it when the same
      *  player has more than one recorded play (see {@link #dedupeFilterSort}) — see
      *  {@link #VALUE_METHODOLOGY} for why this band specifically. */
