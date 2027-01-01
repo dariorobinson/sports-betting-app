@@ -22,15 +22,12 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -312,14 +309,14 @@ public class ValuePlayScheduler {
 
             A play only clears the bar if ALL of these are true: your own estimated probability is 75% \
             or higher, your estimate beats Kalshi's implied probability by at least 10 percentage \
-            points, AND the American odds on the recommended side are no steeper than -130 (i.e. \
-            risking at most 130 to win 100 — any positive odds always satisfy this, it only rules out \
-            heavy favorites priced beyond -130). This odds cap is a real-money risk-management rule the \
+            points, AND the American odds on the recommended side are no steeper than -135 (i.e. \
+            risking at most 135 to win 100 — any positive odds always satisfy this, it only rules out \
+            heavy favorites priced beyond -135). This odds cap is a real-money risk-management rule the \
             user asked for directly: even a play you're highly confident in isn't worth it if being \
             wrong about it costs several times more than a typical win pays. Kalshi's implied \
             probability itself is never a filter on its own — a 20% implied play with an 85% estimate \
             clears the bar just as much as a 60% implied one with a 90% estimate does, AS LONG AS its \
-            odds still respect the -130 cap. Don't bother recording a play that doesn't meet ALL of \
+            odds still respect the -135 cap. Don't bother recording a play that doesn't meet ALL of \
             these thresholds — it'll just be dropped. Fewer plays clearing the bar because of this cap \
             is expected and fine — quality and risk control matter more than volume here.
 
@@ -467,14 +464,14 @@ public class ValuePlayScheduler {
     /** A play's American odds on the recommended side can never be steeper (more negative) than this —
      *  enforced here in plain Java (see {@link #dedupeFilterSort}), the same backstop pattern as
      *  {@link #MIN_ESTIMATED_PROBABILITY_PERCENT}/{@link #MIN_GAP_PERCENT}. This is a real-money risk
-     *  cap the user asked for directly: -130 means risking 130 to win 100 at most, so a loss never costs
+     *  cap the user asked for directly: -135 means risking 135 to win 100 at most, so a loss never costs
      *  much more than a win pays — even a play the model is highly confident in isn't worth recording
      *  if being wrong about it would cost several more plays' worth of profit to recover from. Positive
      *  odds (underdogs) always pass this check trivially; this only restricts heavy favorites. Reducing
      *  the volume of plays that clear this bar is an accepted, intentional tradeoff — quality/risk
      *  control over quantity. Tightened from an initial -200 once the user wanted still fewer, safer
      *  favorites let through. */
-    private static final int MAX_NEGATIVE_AMERICAN_ODDS = -130;
+    private static final int MAX_NEGATIVE_AMERICAN_ODDS = -135;
     /** A play's implied probability in this range is preferred over anything outside it when the same
      *  player has more than one recorded play (see {@link #dedupeFilterSort}) — see
      *  {@link #VALUE_METHODOLOGY} for why this band specifically. */
@@ -487,16 +484,6 @@ public class ValuePlayScheduler {
      *  just whatever happens to rank highest on a day where nothing stands out. */
     private static final int PICKS_OF_THE_DAY_MIN_UNITS = 3;
     private static final int PICKS_OF_THE_DAY_MAX_COUNT = 5;
-
-    /** How many random parlay suggestions to build per report (see {@link #buildRandomParlays}) — each
-     *  parlay draws legs from the same already combo-eligible, floor-filtered play pool everything else
-     *  in the report comes from, with no leg reused across different suggested parlays so the user gets
-     *  genuinely distinct options rather than the same plays reshuffled. Fewer than this many are shown
-     *  on a day without enough distinct-event legs to fill them all — never padded with a duplicate or a
-     *  thin/partial parlay. */
-    private static final int PARLAY_COUNT = 3;
-    private static final int PARLAY_MIN_LEGS = 3;
-    private static final int PARLAY_MAX_LEGS = 4;
 
     /** Runs every given task independently via {@link OrchestratorService#chatOnceForPlays}, checks
      *  each one's GAMES_CHECKED line (see {@link #logGamesCheckedCoverage}), collects every
@@ -680,57 +667,12 @@ public class ValuePlayScheduler {
                 .toList();
     }
 
-    /** Randomly groups today's plays into up to {@link #PARLAY_COUNT} suggested parlays of
-     *  {@link #PARLAY_MIN_LEGS}-{@link #PARLAY_MAX_LEGS} legs each — the user's own stated problem is
-     *  decision paralysis over which plays to combine themselves, so this is deliberately NOT ranked or
-     *  curated by conviction/gap/units the way "Picks of the Day" is; it's just a random cut through the
-     *  same already combo-eligible, floor-filtered pool everything else in the report draws from. Two
-     *  legs from the same event never land in the same parlay (highly correlated outcomes from one game
-     *  don't make for a meaningfully diversified parlay), and no leg is reused across different suggested
-     *  parlays, so stops producing further parlays once there aren't enough distinct-event legs left for
-     *  a full one — never pads with a duplicate or a thin partial parlay. This is a suggestion of which
-     *  plays to combine, not a guarantee Kalshi's own combo order flow will accept this exact cross-event
-     *  leg set as one order; the user still places (or doesn't place) anything themselves. */
-    private List<List<RecordedPlay>> buildRandomParlays(List<RecordedPlay> plays, Random random) {
-        List<RecordedPlay> pool = new ArrayList<>(plays);
-        Collections.shuffle(pool, random);
-        List<List<RecordedPlay>> parlays = new ArrayList<>();
-        for (int i = 0; i < PARLAY_COUNT && !pool.isEmpty(); i++) {
-            int legCount = PARLAY_MIN_LEGS + random.nextInt(PARLAY_MAX_LEGS - PARLAY_MIN_LEGS + 1);
-            List<RecordedPlay> parlay = new ArrayList<>();
-            Set<String> usedEvents = new HashSet<>();
-            Iterator<RecordedPlay> it = pool.iterator();
-            while (it.hasNext() && parlay.size() < legCount) {
-                RecordedPlay candidate = it.next();
-                if (usedEvents.add(candidate.eventTicker())) {
-                    parlay.add(candidate);
-                    it.remove();
-                }
-            }
-            if (parlay.size() < PARLAY_MIN_LEGS) {
-                break;
-            }
-            parlays.add(parlay);
-        }
-        return parlays;
-    }
-
-    /** Compact single-line rendering for a parlay leg — subject/market/line only, no odds/probabilities/
-     *  reasoning/units, since all of that is already shown in full further up the same report wherever
-     *  this exact play appears; this section is just "here's a combination," not a second copy of the
-     *  research. */
-    private static String formatParlayLeg(RecordedPlay play) {
-        return "%s — %s: %s".formatted(play.displaySubject(), play.marketType(), play.line());
-    }
-
     /** Builds the final Discord-facing report straight from structured data — deterministic, so there's
      *  no formatting drift, no narration to leak, and no empty "no plays for X" filler for a category
      *  that recorded nothing (it simply isn't mentioned, which previous free-text reports always did
      *  with several paragraphs of boilerplate per report). A play featured in "Picks of the Day" is NOT
      *  also repeated in its league's section below — it was confusing to see the exact same play twice
-     *  in one report, once highlighted and once again further down. The "Suggested Parlays" section at
-     *  the end draws from the same full play list regardless of "Picks of the Day" membership — those
-     *  are two independent, unrelated groupings over the same plays. */
+     *  in one report, once highlighted and once again further down. */
     private String formatReport(List<RecordedPlay> plays) {
         if (plays.isEmpty()) {
             return "Today's value plays\n\nNo plays cleared the bar today.\n";
@@ -754,19 +696,6 @@ public class ValuePlayScheduler {
                 currentLeague = play.league();
             }
             report.append(play.format()).append("\n\n");
-        }
-
-        List<List<RecordedPlay>> parlays = buildRandomParlays(plays, new Random());
-        if (!parlays.isEmpty()) {
-            report.append("\n🎲 Suggested Parlays (random)\n\n");
-            for (int i = 0; i < parlays.size(); i++) {
-                List<RecordedPlay> parlay = parlays.get(i);
-                report.append("Parlay ").append(i + 1).append(" (").append(parlay.size()).append("-leg):\n");
-                for (RecordedPlay leg : parlay) {
-                    report.append("- ").append(formatParlayLeg(leg)).append("\n");
-                }
-                report.append("\n");
-            }
         }
         return report.toString();
     }

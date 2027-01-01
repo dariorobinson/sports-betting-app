@@ -182,13 +182,16 @@ public class PlayGradingScheduler {
         };
     }
 
-    /** Enough to tell which exact play this was — subject, market type, and line — but no odds,
-     *  implied/estimated probabilities, or reasoning (that's all in the 7:30am report already; this
-     *  is a pass/fail scoreboard, not a second copy of the research). Same subject/market/line
-     *  prefix {@link RecordedPlay#format()} uses, just without the trailing odds/probabilities and
-     *  reasoning line. */
+    /** Enough to tell which exact play this was — subject, market type, line, and the units it was
+     *  originally sized at — but no odds, implied/estimated probabilities, or reasoning (that's all in
+     *  the 7:30am report already; this is a pass/fail scoreboard, not a second copy of the research).
+     *  Units stay in since they're what {@link #formatTotalProfit} added/subtracted for this play, so
+     *  the per-play lines back up the day's total rather than leaving it unverifiable. Same subject/
+     *  market/line prefix {@link RecordedPlay#format()} uses, just without the trailing odds/
+     *  probabilities and reasoning line. */
     private String formatPlayLine(RecordedPlay play) {
-        return "%s — %s: %s".formatted(play.displaySubject(), play.marketType(), play.line());
+        return "%s — %s: %s %du".formatted(
+                play.displaySubject(), play.marketType(), play.line(), play.confidenceUnits());
     }
 
     private void notifyUser(JDA jda, String message) {

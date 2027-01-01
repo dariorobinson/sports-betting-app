@@ -74,8 +74,8 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   itself drops anything where the model's own estimated probability is below 75%, or where that
   estimate beats Kalshi's implied probability by less than 10 percentage points (Kalshi's implied
   price itself is never used as a filter — only the model's confidence and its edge over the market
-  are), drops anything whose American odds on the recommended side are steeper than -130 (a real-money
-  risk cap: risk at most 130 to win 100, so a single wrong play never costs several times what a typical
+  are), drops anything whose American odds on the recommended side are steeper than -135 (a real-money
+  risk cap: risk at most 135 to win 100, so a single wrong play never costs several times what a typical
   win pays back — positive odds always pass this trivially, it only rules out heavy favorites; fewer
   plays clearing the bar because of this is intentional, favoring quality/risk control over volume),
   drops anything whose event isn't currently combo-eligible on Kalshi — checked live per event via
@@ -102,15 +102,8 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   (`ValuePlayScheduler.selectPicksOfTheDay`, ranked by `confidenceUnits` then probability gap, floored
   at 3u so a quiet day surfaces fewer picks rather than padding to 5 regardless of quality) — purely so
   it's easy to tell which handful to actually put in a parlay out of a report that can otherwise run to
-  dozens of plays; no extra Anthropic call, it just re-ranks data already captured on each play. It also
-  closes with a "🎲 Suggested Parlays (random)" section — up to 3 random 3-4 leg parlays
-  (`ValuePlayScheduler.buildRandomParlays`), deliberately NOT ranked or curated by conviction, since this
-  exists purely to take the decision-paralysis out of picking which plays to combine; two legs from the
-  same event never land in the same parlay (too correlated to be a meaningful parlay), and no leg is
-  reused across the different suggested parlays, so the count quietly drops below 3 on a day without
-  enough distinct-event legs rather than padding with a thin or duplicate parlay — this is a suggestion
-  of which plays to combine, not a guarantee Kalshi's own combo order flow will accept that exact
-  cross-event leg set as a single order. The combined report is DMed to one pre-authorized
+  dozens of plays; no extra Anthropic call, it just re-ranks data already captured on each play. The
+  combined report is DMed to one pre-authorized
   Discord user. Nothing is ever placed — see [`docs/instructions.md`](src/main/resources/docs/instructions.md)
   for the exact methodology the model follows.
 - Every night at midnight (America/Chicago),
@@ -121,7 +114,9 @@ Deploying to a server? See [DEPLOY.md](DEPLOY.md) (jar + systemd on EC2).
   then its own "🔥 Picks of the Day" section (reapplying `ValuePlayScheduler.selectPicksOfTheDay` to
   that day's persisted plays, so it's always consistent with whatever the 7:30am report highlighted)
   with each pick's own ✅/❌/⏳ outcome, followed by the rest of the day's plays each marked the same
-  way — a pick is never shown twice. Each 7:30am run persists
+  way — a pick is never shown twice. Every per-play line also ends with its own `confidenceUnits` sizing
+  (e.g. "... Denver to win 1u"), the same number `formatTotalProfit` added or subtracted for it, so the
+  day's total is checkable play-by-play rather than just asserted. Each 7:30am run persists
   its final play list via [`PlayRecordStore`](src/main/java/com/kalshi/betting/service/PlayRecordStore.java)
   (a flat JSON file under `./data/` by default — no database), and the grading job checks each
   recommended market's real settlement result straight from Kalshi
